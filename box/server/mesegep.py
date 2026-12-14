@@ -650,6 +650,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             log("Újraindítás kérésre")
             code, out = run(["sudo", "-n", "/usr/bin/systemctl", "reboot"])
             return self.send_json({"ok": code == 0, "out": out})
+        if p == "/api/admin/poweroff":
+            log("Kikapcsolás kérésre")
+            code, out = run(["sudo", "-n", "/usr/bin/systemctl", "poweroff"])
+            return self.send_json({"ok": code == 0, "out": out})
         if p == "/api/admin/volume":
             step = data.get("step")
             if step in ("+5%", "-5%"):

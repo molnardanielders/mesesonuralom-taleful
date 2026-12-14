@@ -87,10 +87,25 @@ document.addEventListener("click", async (e) => {
   refreshStatus();
   setTimeout(refreshShot, 1500);
 });
-$("#reboot").onclick = async () => {
-  if (!confirm("Biztosan újraindítod a gépet? Kb. egy perc, utána magától visszajön.")) return;
-  await api("/api/admin/reboot", {}).catch(() => {});
-};
+// ha épp mese megy, külön figyelmeztetünk
+async function storyRunning() {
+  try { const s = await api("/api/admin/status"); return ["prep", "play", "close", "bye"].includes(s.kiosk.screen); }
+  catch { return false; }
+}
+async function power(kind) {
+  const busy = (await storyRunning()) ? "FIGYELEM: épp mese megy a tévén, ez megszakítja!\n\n" : "";
+  const q = kind === "reboot"
+    ? "Biztosan újraindítod a gépet? Kb. egy perc, utána magától visszajön."
+    : "Biztosan kikapcsolod a gépet?\n\nVisszakapcsolni csak a gépen lévő bekapcsológombbal lehet.";
+  if (!confirm(busy + q)) return;
+  try {
+    const r = await api("/api/admin/" + kind, {});
+    if (r && r.ok === false) return toast("Nem sikerült: " + (r.out || "ismeretlen hiba"), "bad");
+    toast(kind === "reboot" ? "A gép újraindul, kb. egy perc." : "A gép leáll. Bekapcsolni a gépen lévő gombbal lehet.");
+  } catch { toast(kind === "reboot" ? "A gép újraindul, kb. egy perc." : "A gép leáll."); }
+}
+$("#reboot").onclick = () => power("reboot");
+$("#poweroff").onclick = () => power("poweroff");
 
 // ------------------------------------------------------------ gyerekek
 let kids = [];
