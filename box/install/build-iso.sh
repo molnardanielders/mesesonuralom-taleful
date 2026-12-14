@@ -33,12 +33,13 @@ mkdir -p "$WORK/iso/mesegep"
 cp -a "$BOX" "$WORK/iso/mesegep/box"
 printf '%s' "$PW" > "$WORK/iso/mesegep/titok"
 
-echo "5/6 Indítómenü: automatikus telepítés 10 másodperc után"
+echo "5/6 Indítómenü (UEFI: üres gépen magától települ, telepített gépen a lemezről indul; régi BIOS-mód: Enterre)"
 cat > "$WORK/iso/isolinux/isolinux.cfg" <<'EOF'
 path
 default vesamenu.c32
 prompt 0
-timeout 100
+# régi BIOS-mód: itt nem látjuk, van-e már mesegép a lemezen, ezért nem indulunk magától (Enter kell)
+timeout 0
 menu title Mesegep telepito - Meses onuralom
 menu background splash.png
 menu color title 1;37;40 #fff2b40a #00000000 std
@@ -58,11 +59,11 @@ set default=0
 set timeout=10
 if search --no-floppy --file --set=mg_root /etc/mesegep/admin.json; then
   menuentry 'A mesegep mar telepitve van - inditas a lemezrol' {
-      if search --no-floppy --file --set=mg_esp /EFI/debian/shimx64.efi; then
-          chainloader ($mg_esp)/EFI/debian/shimx64.efi
-      else
-          exit
+      # a telepitett rendszer sajat menujet toltjuk be (Secure Boot alatt is ez a megbizhato ut)
+      if search --no-floppy --file --set=root /etc/mesegep/admin.json; then
+          configfile /boot/grub/grub.cfg
       fi
+      exit
   }
   menuentry 'Mesegep UJRATELEPITESE  (A GEP TELJES LEMEZET TORLI!)' {
       set background_color=black

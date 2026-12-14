@@ -32,5 +32,6 @@ sh /opt/mesegep/system/apply.sh || log "Figyelem: a rendszerbeállítás hibát 
 echo "$NEW" > "$TREE"
 systemctl restart mesegep-server.service
 sleep 4
-curl -fs -X POST http://127.0.0.1/api/internal/reload >/dev/null 2>&1 || true
+# a böngészőt újraindítjuk, így az új indítási beállítások is érvényesek lesznek
+pkill -f 'class=mesegep-kiosk' || curl -fs -X POST http://127.0.0.1/api/internal/reload >/dev/null 2>&1 || true
 log "Frissítve."

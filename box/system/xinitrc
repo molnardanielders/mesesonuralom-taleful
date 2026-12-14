@@ -52,14 +52,8 @@ fi
 for i in $(seq 1 90); do curl -fs -o /dev/null http://127.0.0.1/api/catalog && break; sleep 1; done
 
 # a felület: ha bármiért kilép, két másodperc múlva újraindul
+# (az indítás külön scriptben van, így egy frissítés után a következő indítás már az újat használja)
 while true; do
-  sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' \
-    "$PROFILE/Default/Preferences" 2>/dev/null
-  chromium --kiosk --user-data-dir="$PROFILE" --class=mesegep-kiosk \
-    --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
-    --disable-features=Translate,MediaRouter --autoplay-policy=no-user-gesture-required \
-    --check-for-update-interval=31536000 --password-store=basic --disable-pinch \
-    --overscroll-history-navigation=0 --enable-features=VaapiVideoDecoder \
-    http://127.0.0.1/ >"$LOG/kioszk.log" 2>&1
+  sh "$S/kiosk-run.sh"
   sleep 2
 done

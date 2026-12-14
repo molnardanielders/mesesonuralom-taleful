@@ -38,6 +38,7 @@ put "$S/mesegep-update.timer"   /etc/systemd/system/mesegep-update.timer 644
 put "$S/getty-autologin.conf"   /etc/systemd/system/getty@tty1.service.d/autologin.conf 644
 put "$S/polkit-mesegep.rules"   /etc/polkit-1/rules.d/50-mesegep.rules 644
 put "$S/avahi-mesegep.service"  /etc/avahi/services/mesegep.service 644
+put "$S/chromium-policy.json"   /etc/chromium/policies/managed/mesegep.json 644
 SMB_CHANGED=0
 put "$S/smb.conf" /etc/samba/smb.conf 644 && SMB_CHANGED=1
 if visudo -cf "$S/sudoers-mesegep" >/dev/null; then
