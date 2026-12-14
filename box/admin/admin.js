@@ -13,6 +13,14 @@ async function api(path, body) {
   if (!r.ok && r.status !== 404) throw new Error(r.status);
   return r.json();
 }
+// rövid visszajelzés a képernyő alján (zöld: sikerült, piros: hiba)
+function toast(text, kind = "ok") {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.append(t); }
+  t.textContent = text; t.className = "show " + kind;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.className = kind; }, kind === "bad" ? 6000 : 3000);
+}
+const hhmm = () => new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
 const fmtDur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "–");
 const fmtGB = (b) => (b / 1e9).toFixed(0) + " GB";
 const fmtUp = (s) => (s > 86400 ? `${Math.floor(s / 86400)} nap ` : "") + `${Math.floor((s % 86400) / 3600)} óra ${Math.floor((s % 3600) / 60)} perc`;
@@ -50,6 +58,12 @@ function refreshShot() {
   img.src = "/api/admin/screenshot.jpg?t=" + Date.now();
 }
 
+const DONE = {
+  "restart-kiosk": "A tévés felület újraindul, néhány másodperc.",
+  update: "Frissítés elindítva. Ha van új változat, pár percen belül átveszi.",
+  rescan: "A mesetár újraolvasása elindult.",
+  "audio-fix": "A hang a tévére állítva.",
+};
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-post],button[data-vol]");
   if (!b) return;
@@ -59,9 +73,10 @@ document.addEventListener("click", async (e) => {
     else {
       const r = await api(b.dataset.post, {});
       if (b.dataset.post.endsWith("rescan")) loadStories();
-      if (r && r.out && r.ok === false) alert(r.out);
+      if (r && r.ok === false) toast("Nem sikerült: " + (r.out || "ismeretlen hiba"), "bad");
+      else toast(DONE[b.dataset.post.split("/").pop()] || "Kész.");
     }
-  } catch (err) { alert("Nem sikerült: " + err.message); }
+  } catch (err) { toast("Nem sikerült (" + err.message + "). Próbáld újra.", "bad"); }
   b.disabled = false;
   refreshStatus();
   setTimeout(refreshShot, 1500);
@@ -80,21 +95,42 @@ function renderKids() {
     <input type="color" value="${esc(k.color || "#c62d3f")}" data-f="color" title="Szín">
     <button class="ghost" data-del="${i}">Törlés</button></div>`).join("") || "<p class='muted'>Még nincs gyerek beállítva — a tévén addig egy „Próba” profil látszik.</p>";
 }
+// van-e mentetlen változás: a Mentés gomb kiemelve, alatta figyelmeztetés
+let kidsDirty = false;
+function setKidsDirty(d) {
+  kidsDirty = d;
+  $("#kid-save").classList.toggle("pulse", d);
+  if (d) { $("#kid-msg").className = "warn"; $("#kid-msg").textContent = "Nem mentett változás — nyomd meg a Mentés gombot."; }
+}
 $("#kids").addEventListener("input", (e) => {
   const row = e.target.closest(".kid");
-  if (row && e.target.dataset.f) kids[+row.dataset.i][e.target.dataset.f] = e.target.value;
+  if (row && e.target.dataset.f) { kids[+row.dataset.i][e.target.dataset.f] = e.target.value; setKidsDirty(true); }
 });
 $("#kids").addEventListener("click", (e) => {
-  if (e.target.dataset.del != null) { kids.splice(+e.target.dataset.del, 1); renderKids(); }
+  if (e.target.dataset.del != null) { kids.splice(+e.target.dataset.del, 1); renderKids(); setKidsDirty(true); }
 });
-$("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: ["#c62d3f", "#5b93d1", "#3b9655", "#f0962a"][kids.length % 4] }); renderKids(); };
+$("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: ["#c62d3f", "#5b93d1", "#3b9655", "#f0962a"][kids.length % 4] }); renderKids(); setKidsDirty(true); };
 $("#kid-save").onclick = async () => {
+  const msg = $("#kid-msg"), btn = $("#kid-save");
   const bad = kids.filter((k) => !k.name.trim() || !/^\d{4}-\d{2}$/.test(k.birth));
-  if (bad.length) { $("#kid-msg").className = "bad"; $("#kid-msg").textContent = "Minden gyereknél add meg a nevet és a születési hónapot."; return; }
-  const r = await api("/api/admin/children", { children: kids });
-  kids = r.children; renderKids();
-  $("#kid-msg").className = "ok"; $("#kid-msg").textContent = "Elmentve — a tévén is frissült.";
+  if (bad.length) { msg.className = "bad"; msg.textContent = "Nincs mentve: minden gyereknél add meg a nevet és a születési hónapot."; toast("Nincs mentve — hiányzó adat.", "bad"); return; }
+  btn.disabled = true; btn.textContent = "Mentés…";
+  try {
+    const r = await api("/api/admin/children", { children: kids });
+    kids = r.children || kids; renderKids(); setKidsDirty(false);
+    const n = kids.length;
+    msg.className = "ok";
+    msg.textContent = `✓ Elmentve ${hhmm()}-kor: ${n ? n + " gyerek" : "nincs gyerek (a tévén a „Próba” profil látszik)"}. A tévén is frissült.`;
+    toast("✓ Gyerekek elmentve.");
+    btn.textContent = "✓ Elmentve"; btn.classList.add("done");
+    setTimeout(() => { btn.textContent = "Mentés"; btn.classList.remove("done"); }, 2500);
+  } catch (err) {
+    msg.className = "bad"; msg.textContent = `Nem sikerült menteni (${err.message}). Ellenőrizd a kapcsolatot, és próbáld újra.`;
+    toast("Nem sikerült menteni.", "bad"); btn.textContent = "Mentés";
+  }
+  btn.disabled = false;
 };
+window.addEventListener("beforeunload", (e) => { if (kidsDirty) { e.preventDefault(); e.returnValue = ""; } });
 async function loadKids() { kids = (await api("/api/admin/children")).children || []; renderKids(); }
 
 // ------------------------------------------------------------ mesetár
@@ -124,11 +160,16 @@ function renderStories() {
     || `<tr><td colspan="8" class="muted">Még nincs mese a tárban — húzz be néhányat a Mesek mappába.</td></tr>`;
 }
 async function saveStory(tr, patch) {
-  const rec = await api("/api/admin/stories/" + tr.dataset.id, patch);
-  const i = stories.findIndex((s) => s.id === rec.id);
-  if (i >= 0) stories[i] = rec;
-  tr.classList.add("saved");
-  setTimeout(() => tr.classList.remove("saved"), 700);
+  try {
+    const rec = await api("/api/admin/stories/" + tr.dataset.id, patch);
+    const i = stories.findIndex((s) => s.id === rec.id);
+    if (i >= 0) stories[i] = rec;
+    tr.classList.add("saved");
+    setTimeout(() => tr.classList.remove("saved"), 700);
+    toast(`✓ Mentve: ${rec.title || "mese"}`);
+  } catch (err) {
+    toast("Nem sikerült menteni a mesét (" + err.message + "). Próbáld újra.", "bad");
+  }
 }
 $("#lib").addEventListener("change", (e) => {
   const tr = e.target.closest("tr[data-id]");
