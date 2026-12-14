@@ -67,6 +67,22 @@ class JsonStore:
         os.replace(tmp, self.path)
 
 
+def backup_children(keep=30):
+    """Minden mentés előtt biztonsági másolat a gyerekekről (az utolsó 30 marad meg)."""
+    src = STATE_DIR / "children.json"
+    if not src.exists():
+        return
+    bdir = STATE_DIR / "mentesek"
+    bdir.mkdir(exist_ok=True)
+    dst = bdir / time.strftime("gyerekek-%Y%m%d-%H%M%S.json")
+    try:
+        dst.write_bytes(src.read_bytes())
+        for old in sorted(bdir.glob("gyerekek-*.json"))[:-keep]:
+            old.unlink()
+    except OSError as e:
+        log(f"Biztonsági másolat nem sikerült: {e}")
+
+
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 CATALOG = JsonStore(STATE_DIR / "catalog.json", {"stories": {}})
@@ -590,8 +606,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  "name": name, "birth": birth,
                                  "color": str(k.get("color", "#c62d3f"))[:9]})
             with LOCK:
+                before = len(CHILDREN.data.get("children", []))
+                backup_children()
                 CHILDREN.data = {"children": kids}
                 CHILDREN.save()
+            log(f"Gyerekek mentve: {len(kids)} gyerek (előtte {before}).")
             broadcast({"type": "catalog"})
             return self.send_json(CHILDREN.data)
         if p.startswith("/api/admin/stories/"):

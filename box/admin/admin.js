@@ -29,6 +29,12 @@ const fmtUp = (s) => (s > 86400 ? `${Math.floor(s / 86400)} nap ` : "") + `${Mat
 async function refreshStatus() {
   try {
     const s = await api("/api/admin/status");
+    if (!refreshStatus.build) refreshStatus.build = s.build;
+    else if (s.build !== refreshStatus.build) {      // frissült a gép: a régi oldal helyett az újat töltjük be
+      if (!kidsDirty) return location.reload();
+      $("#kid-msg").className = "warn";
+      $("#kid-msg").textContent = "A gép frissült. Mentsd el a változásokat, utána frissítsd az oldalt.";
+    }
     $("#st-screen").textContent = SCREENS[s.kiosk.screen] || "nem válaszol";
     const i = s.kiosk.info || {};
     $("#st-info").textContent = [i.child && `Gyerek: ${i.child}`, i.story && `Mese: ${i.story}`,
@@ -133,6 +139,7 @@ document.addEventListener("click", (e) => {
 $("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: PALETTE[(kids.length * 3) % PALETTE.length][0] }); renderKids(); setKidsDirty(true); };
 $("#kid-save").onclick = async () => {
   const msg = $("#kid-msg"), btn = $("#kid-save");
+  if (!kidsLoaded) { toast("A lista még nem töltődött be, várj egy pillanatot.", "bad"); return; }
   const bad = kids.filter((k) => !k.name.trim() || !/^\d{4}-\d{2}$/.test(k.birth));
   if (bad.length) { msg.className = "bad"; msg.textContent = "Nincs mentve: minden gyereknél add meg a nevet és a születési hónapot."; toast("Nincs mentve — hiányzó adat.", "bad"); return; }
   btn.disabled = true; btn.textContent = "Mentés…";
@@ -152,7 +159,23 @@ $("#kid-save").onclick = async () => {
   btn.disabled = false;
 };
 window.addEventListener("beforeunload", (e) => { if (kidsDirty) { e.preventDefault(); e.returnValue = ""; } });
-async function loadKids() { kids = (await api("/api/admin/children")).children || []; renderKids(); }
+// betöltés: ha a gép épp újraindul (frissítés), NEM üres listát mutatunk, hanem újrapróbáljuk —
+// különben egy mentés felülírná a gépen lévő gyerekeket
+let kidsLoaded = false;
+async function loadKids() {
+  try {
+    const r = await api("/api/admin/children");
+    if (!Array.isArray(r.children)) throw new Error("hibás válasz");
+    kids = r.children; kidsLoaded = true; renderKids();
+    $("#kid-save").disabled = $("#kid-add").disabled = false;
+    if (!kidsDirty) { $("#kid-msg").className = "ok"; $("#kid-msg").textContent = ""; }
+  } catch (err) {
+    kidsLoaded = false;
+    $("#kid-save").disabled = $("#kid-add").disabled = true;
+    $("#kids").innerHTML = "<p class='warn'>A gyerekek listája most nem tölthető be (a gép valószínűleg épp frissül vagy újraindul). Pár másodperc múlva újrapróbálom…</p>";
+    setTimeout(loadKids, 3000);
+  }
+}
 
 // ------------------------------------------------------------ mesetár
 let stories = [];
@@ -209,7 +232,10 @@ $("#lib").addEventListener("click", (e) => {
 });
 $("#lib-filter").addEventListener("input", renderStories);
 $("#lib-unsorted").addEventListener("change", renderStories);
-async function loadStories() { stories = (await api("/api/admin/stories")).stories || []; renderStories(); }
+async function loadStories() {
+  try { stories = (await api("/api/admin/stories")).stories || []; renderStories(); }
+  catch (err) { setTimeout(loadStories, 3000); }
+}
 
 // ------------------------------------------------------------ Wi-Fi
 $("#wifi-scan").onclick = async (e) => {
