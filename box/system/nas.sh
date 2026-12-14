@@ -82,21 +82,32 @@ SRC=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("//%
 UID_M=$(id -u mese); GID_M=$(id -g mese)
 OPTS="ro,credentials=$CRED,uid=$UID_M,gid=$GID_M,file_mode=0444,dir_mode=0555,iocharset=utf8,noserverino,nosuid,nodev,noexec"
 TRIES=${1:-1}
+try_mount() {  # különböző SMB-változatokkal próbálkozunk: a Synology beállításától függ, melyik megy
+  for V in "" ",vers=3.0" ",vers=2.1" ",vers=3.0,sec=ntlmssp"; do
+    if E=$(mount -t cifs "$SRC" "$MNT" -o "$OPTS$V" 2>&1); then return 0; fi
+    ERR="$E"
+    case "$E" in *"error(13)"*|*"error(2)"*|*"error(112)"*|*"error(113)"*|*"error(115)"*) return 1 ;; esac   # ezeken a változat nem segít
+  done
+  return 1
+}
 i=0; ERR=""
 while [ "$i" -lt "$TRIES" ]; do
   i=$((i + 1))
-  if ERR=$(mount -t cifs "$SRC" "$MNT" -o "$OPTS" 2>&1); then
+  if try_mount; then
     status ok "Csatlakozva."
     exit 0
   fi
   [ "$i" -lt "$TRIES" ] && sleep 15
 done
-case "$ERR" in
-  *"Permission denied"*|*"error(13)"*) MSG="A NAS elutasította a belépést: hibás felhasználónév/jelszó, vagy nincs olvasási jog a mappára." ;;
-  *"No such file"*|*"error(2)"*) MSG="A megadott mappa nem található a NAS-on (ellenőrizd: megosztás/mappa, pl. Video/Mesegep)." ;;
-  *"could not resolve"*|*"resolve"*|*"Unable to find"*) MSG="A NAS címe nem található a hálózaton (próbáld az IP-címével)." ;;
-  *"Host is down"*|*"error(112)"*|*"timed out"*) MSG="A NAS nem válaszol (be van kapcsolva? azonos hálózaton van?)." ;;
-  *) MSG="Nem sikerült csatlakozni: $(echo "$ERR" | tail -1 | cut -c1-200)" ;;
+CODE=$(echo "$ERR" | grep -o 'error([0-9]*)' | head -1)
+KERN=$(dmesg 2>/dev/null | grep -i 'cifs\|smb' | tail -2 | sed 's/^\[[^]]*\] *//' | tr '\n' ' ' | cut -c1-200)
+case "$CODE" in
+  "error(13)") MSG="A NAS elutasította a belépést: hibás felhasználónév/jelszó, vagy nincs olvasási jog a mappára." ;;
+  "error(2)") MSG="A megadott mappa nem található a NAS-on (ellenőrizd: megosztás/mappa, pl. Video/Mesegep)." ;;
+  "error(112)"|"error(113)"|"error(115)"|"error(110)") MSG="A NAS nem érhető el ezen a címen (be van kapcsolva? jó az IP-cím? be van kapcsolva rajta az SMB?)." ;;
+  "error(95)") MSG="A NAS nem fogadja a kapcsolat módját (SMB-változat). Synology: Vezérlőpult → Fájlszolgáltatások → SMB → Speciális beállítások: a legalacsonyabb SMB-protokoll legyen SMB2." ;;
+  *) MSG="Nem sikerült csatlakozni." ;;
 esac
-status hiba "$MSG"
+DETAIL=$(echo "$ERR" | grep -v 'Refer to the mount.cifs' | tr '\n' ' ' | cut -c1-200)
+status hiba "$MSG [Részletek: ${CODE:-?} ${DETAIL} ${KERN}]"
 exit 0
