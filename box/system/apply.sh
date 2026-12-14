@@ -61,7 +61,20 @@ if [ -f /etc/default/grub ] && ! grep -q '^GRUB_TIMEOUT=1$' /etc/default/grub; t
 fi
 
 # 6) szolgáltatások
-systemctl enable mesegep-server.service mesegep-update.timer smbd avahi-daemon NetworkManager ssh >/dev/null 2>&1 || true
+systemctl enable mesegep-server.service mesegep-update.timer smbd avahi-daemon NetworkManager >/dev/null 2>&1 || true
+# SSH (távoli parancssor): alapból kikapcsolva, a napi munkához nem kell.
+# Visszakapcsolás: a tárolóban SSH=be-re állítva, a következő frissítéskor bekapcsol.
+SSH=ki
+if [ "$SSH" = be ]; then
+  systemctl enable ssh.service >/dev/null 2>&1 || true
+  [ "$LIVE" = 1 ] && systemctl start ssh.service 2>/dev/null || true
+else
+  for u in ssh.socket ssh.service; do   # egyenként, hogy egy hiányzó egység ne akassza meg a másikat
+    systemctl disable "$u" >/dev/null 2>&1 || true
+    [ "$LIVE" = 1 ] && systemctl stop "$u" 2>/dev/null || true
+  done
+fi
+
 if [ "$LIVE" = 1 ]; then
   systemctl daemon-reload
   [ "$SMB_CHANGED" = 1 ] && systemctl restart smbd
