@@ -1,0 +1,4 @@
+# Mesegép: az első konzolon bejelentkezés után azonnal indul a tévés felület.
+if [ -z "${DISPLAY:-}" ] && [ "$(tty)" = /dev/tty1 ]; then
+  exec startx /opt/mesegep/system/xinitrc -- vt1 >/var/lib/mesegep/x.log 2>&1
+fi

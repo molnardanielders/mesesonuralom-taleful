@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesés önuralom</title>
+<link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<div id="sky" aria-hidden="true"></div>
+
+<!-- Ki néz most? -->
+<section class="screen" id="s-home">
+  <h1>Ki néz most?</h1>
+  <div class="tiles kids" id="kids"></div>
+  <p class="hint" id="home-hint"></p>
+</section>
+
+<!-- 18 hónap alatt -->
+<section class="screen" id="s-baby">
+  <div class="moon big"></div>
+  <h1>Most inkább meséljünk együtt</h1>
+  <p class="lead">18 hónapos kor alatt nem ajánlunk képernyőt.<br>Egy ölbe vett könyv vagy egy dal most többet ad.</p>
+  <div class="tiles"><button class="tile small" data-act="home">Vissza</button></div>
+</section>
+
+<!-- Szív vagy ész? -->
+<section class="screen" id="s-choice">
+  <h1 id="choice-title">Szív vagy ész?</h1>
+  <div class="tiles choice">
+    <button class="tile pict heart" data-pick="heart" aria-label="Szív">
+      <svg viewBox="0 0 120 110"><path d="M60 104C28 80 6 60 6 34 6 17 19 6 34 6c11 0 20 6 26 15C66 12 75 6 86 6c15 0 28 11 28 28 0 26-22 46-54 70z"/></svg>
+    </button>
+    <button class="tile pict mind" data-pick="mind" aria-label="Ész">
+      <svg viewBox="0 0 120 120"><path d="M48 10c-9 0-16 6-18 14-9 1-16 9-16 18 0 4 1 7 3 10-5 3-8 9-8 15 0 9 6 16 14 18 1 10 9 17 19 17 6 0 11-3 14-7V18c-2-5-7-8-8-8zM72 10c9 0 16 6 18 14 9 1 16 9 16 18 0 4-1 7-3 10 5 3 8 9 8 15 0 9-6 16-14 18-1 10-9 17-19 17-6 0-11-3-14-7V18c2-5 7-8 8-8z"/><path class="fold" d="M34 46c6 0 10 4 10 9M86 46c-6 0-10 4-10 9M30 78c5-3 11-2 14 2M90 78c-5-3-11-2-14 2"/></svg>
+    </button>
+  </div>
+</section>
+
+<!-- Ajánlott mesék -->
+<section class="screen" id="s-pick">
+  <h1>Ezt ajánljuk</h1>
+  <div class="tiles stories" id="stories"></div>
+  <p class="hint" id="pick-hint"></p>
+</section>
+
+<!-- Felkészítés -->
+<section class="screen" id="s-prep">
+  <h1 id="prep-title"></h1>
+  <div class="starrow big" id="prep-stars"></div>
+  <p class="lead">Amikor az utolsó csillag is elalszik,<br>vége a mesének.</p>
+</section>
+
+<!-- Lejátszás -->
+<section class="screen" id="s-play">
+  <video id="video" playsinline preload="auto"></video>
+  <div class="overlay">
+    <div class="starrow" id="play-stars"></div>
+    <div class="soon" id="soon">Nemsokára vége</div>
+  </div>
+  <div class="paused" id="paused">Szünet</div>
+</section>
+
+<!-- A gyerek zárja le -->
+<section class="screen" id="s-close">
+  <div class="starrow big" id="close-stars"></div>
+  <h1>Vége a mesének.</h1>
+  <p class="lead">Te zárod le!</p>
+  <div class="bigbutton"><span>Nyomd meg!</span></div>
+</section>
+
+<!-- Elköszönés -->
+<section class="screen" id="s-bye">
+  <div class="moon big"></div>
+  <h1 id="bye-title"></h1>
+  <p class="lead" id="bye-text"></p>
+</section>
+
+<!-- Pihenő (sötét) -->
+<section class="screen" id="s-sleep">
+  <div class="moon small"></div>
+</section>
+
+<!-- Üzenet -->
+<section class="screen" id="s-msg">
+  <h1 id="msg-title"></h1>
+  <p class="lead" id="msg-text"></p>
+  <div class="tiles"><button class="tile small" data-act="home">Vissza</button></div>
+</section>
+
+<script src="/app/app.js"></script>
+</body>
+</html>

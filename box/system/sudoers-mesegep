@@ -1,0 +1,2 @@
+# A kezelőoldal ezt a három műveletet indíthatja jelszó nélkül.
+mese ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block mesegep-update.service, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

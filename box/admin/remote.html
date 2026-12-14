@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b1638">
+<title>Mesegép távirányító</title>
+<style>
+@font-face{font-family:"Nunito";src:url("/app/fonts/Nunito.ttf") format("truetype");font-weight:200 1000}
+:root{--ej:#1b1638;--rozsa:#c62d3f;--sarga:#f2b40a;--kek:#5b93d1;--feher:#fffaf1}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:"Nunito",system-ui,sans-serif;background:var(--ej);color:var(--feher);
+  padding:max(16px,env(safe-area-inset-top)) 16px 28px;-webkit-tap-highlight-color:transparent}
+header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+h1{font-size:15px;margin:0;opacity:.65;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+a{color:var(--sarga);font-weight:800;font-size:14px;text-decoration:none}
+#screen{font-size:26px;font-weight:900;margin:6px 0 2px}
+#info{opacity:.7;font-weight:700;min-height:1.4em}
+#opts{display:grid;gap:10px;margin:18px 0}
+button{font:inherit;font-weight:850;font-size:20px;border:0;border-radius:18px;padding:18px;color:var(--feher);
+  background:rgba(255,250,241,.1);width:100%;cursor:pointer}
+button:active{transform:scale(.98);background:rgba(255,250,241,.2)}
+button small{display:block;font-size:14px;opacity:.65;font-weight:700}
+.heart{background:var(--rozsa)}.mind{background:var(--kek)}.main{background:var(--sarga);color:#3a2400}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.off{opacity:.45;text-align:center;margin-top:30px}
+</style>
+</head>
+<body>
+<header><h1>Mesegép</h1><a href="/admin">Kezelőoldal</a></header>
+<div id="screen">Kapcsolódás…</div>
+<div id="info"></div>
+<div id="opts"></div>
+<div class="row" id="ctl"></div>
+<div class="row">
+  <button data-cmd="back">Vissza</button>
+  <button data-cmd="home">Kezdőképernyő</button>
+</div>
+<div class="row">
+  <button data-vol="-5%">Halkabb</button>
+  <button data-vol="+5%">Hangosabb</button>
+</div>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NAMES = { home: "Ki néz most?", choice: "Szív vagy ész?", pick: "Melyik mese legyen?", prep: "Felkészítés",
+  play: "Mese megy", close: "A gyerek zárja le", bye: "Elköszönés", sleep: "Pihen", baby: "18 hónap alatt", msg: "Üzenet" };
+const post = (p, b) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+const cmd = (action, value) => post("/api/command", { action, value }).then(() => setTimeout(tick, 300));
+let last = "";
+async function tick() {
+  let s;
+  try { s = await (await fetch("/api/state")).json(); } catch (e) { $("#screen").textContent = "A gép nem érhető el"; return; }
+  const sig = JSON.stringify([s.screen, s.options, s.info && s.info.paused, s.info && s.info.story]);
+  const i = s.info || {};
+  $("#info").textContent = [i.child, i.story].filter(Boolean).join(" · ") +
+    (i.pos != null && i.dur ? `  ${Math.floor(i.pos / 60)}:${String(i.pos % 60).padStart(2, "0")} / ${Math.floor(i.dur / 60)} perc` : "");
+  if (sig === last) return;
+  last = sig;
+  $("#screen").textContent = NAMES[s.screen] || "Ismeretlen állapot";
+  const o = s.options || [];
+  $("#opts").innerHTML = s.screen === "choice"
+    ? `<button class="heart" data-sel="0">Szív</button><button class="mind" data-sel="1">Ész</button>`
+    : o.map((x, k) => `<button data-sel="${k}">${esc(x.label)}${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</button>`).join("");
+  const ctl = {
+    prep: `<button class="main" data-cmd="start">Indítás most</button><button data-cmd="stop">Mégse</button>`,
+    play: i.paused ? `<button class="main" data-cmd="resume">Folytatás</button><button data-cmd="stop">Leállítás</button>`
+                   : `<button class="main" data-cmd="pause">Szünet</button><button data-cmd="stop">Leállítás</button>`,
+    close: `<button class="main" data-cmd="button">A nagy gomb</button><span></span>`,
+    sleep: `<button class="main" data-cmd="wake">Ébresztés</button><span></span>`,
+  }[s.screen] || "";
+  $("#ctl").innerHTML = ctl;
+  $("#ctl").style.display = ctl ? "grid" : "none";
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.sel != null) cmd("select", +b.dataset.sel);
+  else if (b.dataset.cmd) cmd(b.dataset.cmd);
+  else if (b.dataset.vol) post("/api/admin/volume", { step: b.dataset.vol });
+});
+tick();
+setInterval(tick, 1200);
+</script>
+</body>
+</html>

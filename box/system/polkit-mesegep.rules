@@ -1,0 +1,6 @@
+// A kezelőoldal (mese felhasználó) beállíthatja a Wi-Fit.
+polkit.addRule(function (action, subject) {
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 && subject.user === "mese") {
+    return polkit.Result.YES;
+  }
+});

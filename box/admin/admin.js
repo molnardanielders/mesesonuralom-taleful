@@ -1,0 +1,189 @@
+// Mesegép – kezelőoldal
+// Licenc: GPLv3
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SCREENS = { home: "Ki néz most?", choice: "Szív vagy ész?", pick: "Ajánlott mesék", prep: "Felkészítés",
+  play: "Mese megy", close: "A gyerek zárja le", bye: "Elköszönés", sleep: "Pihen (sötét)", baby: "18 hónap alatt", msg: "Üzenet" };
+const BAND_LABEL = { "18h-2": "1½–2", "2-3": "2–3", "3-4": "3–4", "4-5": "4–5" };
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  if (!r.ok && r.status !== 404) throw new Error(r.status);
+  return r.json();
+}
+const fmtDur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "–");
+const fmtGB = (b) => (b / 1e9).toFixed(0) + " GB";
+const fmtUp = (s) => (s > 86400 ? `${Math.floor(s / 86400)} nap ` : "") + `${Math.floor((s % 86400) / 3600)} óra ${Math.floor((s % 3600) / 60)} perc`;
+
+// ------------------------------------------------------------ állapot és tévékép
+async function refreshStatus() {
+  try {
+    const s = await api("/api/admin/status");
+    $("#st-screen").textContent = SCREENS[s.kiosk.screen] || "nem válaszol";
+    const i = s.kiosk.info || {};
+    $("#st-info").textContent = [i.child && `Gyerek: ${i.child}`, i.story && `Mese: ${i.story}`,
+      i.pos != null && i.dur ? `${fmtDur(i.pos)} / ${fmtDur(i.dur)}` : ""].filter(Boolean).join(" · ");
+    $("#st-vol").textContent = s.audio.volume != null ? s.audio.volume + "%" : "–";
+    const L = s.library;
+    $("#lib-sum").textContent = `${L.total} mese a tárban, ${L.ready} lejátszásra kész` +
+      (L.new || L.working ? `, ${L.new + L.working} feldolgozásra vár` : "") + (L.error ? `, ${L.error} hibás` : "") +
+      (L.current ? ` — most: ${L.current} (${L.percent}%)` : "");
+    $("#smb").textContent = `smb://${s.host}.local`;
+    $("#net").innerHTML = s.network.filter((n) => n.type === "ethernet" || n.type === "wifi")
+      .map((n) => `<div class="net"><span class="tag ${n.state === "connected" ? "kesz" : ""}">${n.type === "wifi" ? "Wi-Fi" : "Kábel"}</span>
+        ${esc(n.state === "connected" ? "csatlakozva" : n.state)} ${n.conn ? "· " + esc(n.conn) : ""}</div>`).join("") || "<p class='muted'>Nincs adat.</p>";
+    $("#sys").innerHTML = `<dt>Név</dt><dd>${esc(s.host)}.local</dd>
+      <dt>IP-cím</dt><dd>${s.ips.map((x) => esc(x.ip) + " (" + esc(x.dev) + ")").join(", ") || "–"}</dd>
+      <dt>Verzió</dt><dd>${esc(s.version)} · ${esc(s.build)}</dd>
+      <dt>Bekapcsolva</dt><dd>${fmtUp(s.uptime)}</dd>
+      <dt>Szabad hely</dt><dd>${fmtGB(s.disk.free)} / ${fmtGB(s.disk.total)}</dd>
+      <dt>Hangkimenet</dt><dd>${esc(s.audio.sink || "–")}</dd>`;
+  } catch (e) { $("#st-screen").textContent = "a gép nem válaszol"; }
+}
+function refreshShot() {
+  if (document.hidden) return;
+  const img = new Image();
+  img.onload = () => { $("#shot").src = img.src; $("#shotwrap").classList.remove("empty"); };
+  img.onerror = () => $("#shotwrap").classList.add("empty");
+  img.src = "/api/admin/screenshot.jpg?t=" + Date.now();
+}
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-post],button[data-vol]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.vol) await api("/api/admin/volume", { step: b.dataset.vol });
+    else {
+      const r = await api(b.dataset.post, {});
+      if (b.dataset.post.endsWith("rescan")) loadStories();
+      if (r && r.out && r.ok === false) alert(r.out);
+    }
+  } catch (err) { alert("Nem sikerült: " + err.message); }
+  b.disabled = false;
+  refreshStatus();
+  setTimeout(refreshShot, 1500);
+});
+$("#reboot").onclick = async () => {
+  if (!confirm("Biztosan újraindítod a gépet? Kb. egy perc, utána magától visszajön.")) return;
+  await api("/api/admin/reboot", {}).catch(() => {});
+};
+
+// ------------------------------------------------------------ gyerekek
+let kids = [];
+function renderKids() {
+  $("#kids").innerHTML = kids.map((k, i) => `<div class="kid" data-i="${i}">
+    <input type="text" value="${esc(k.name)}" placeholder="Név" data-f="name">
+    <label class="muted small">Született: <input type="month" value="${esc(k.birth)}" data-f="birth"></label>
+    <input type="color" value="${esc(k.color || "#c62d3f")}" data-f="color" title="Szín">
+    <button class="ghost" data-del="${i}">Törlés</button></div>`).join("") || "<p class='muted'>Még nincs gyerek beállítva — a tévén addig egy „Próba” profil látszik.</p>";
+}
+$("#kids").addEventListener("input", (e) => {
+  const row = e.target.closest(".kid");
+  if (row && e.target.dataset.f) kids[+row.dataset.i][e.target.dataset.f] = e.target.value;
+});
+$("#kids").addEventListener("click", (e) => {
+  if (e.target.dataset.del != null) { kids.splice(+e.target.dataset.del, 1); renderKids(); }
+});
+$("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: ["#c62d3f", "#5b93d1", "#3b9655", "#f0962a"][kids.length % 4] }); renderKids(); };
+$("#kid-save").onclick = async () => {
+  const bad = kids.filter((k) => !k.name.trim() || !/^\d{4}-\d{2}$/.test(k.birth));
+  if (bad.length) { $("#kid-msg").className = "bad"; $("#kid-msg").textContent = "Minden gyereknél add meg a nevet és a születési hónapot."; return; }
+  const r = await api("/api/admin/children", { children: kids });
+  kids = r.children; renderKids();
+  $("#kid-msg").className = "ok"; $("#kid-msg").textContent = "Elmentve — a tévén is frissült.";
+};
+async function loadKids() { kids = (await api("/api/admin/children")).children || []; renderKids(); }
+
+// ------------------------------------------------------------ mesetár
+let stories = [];
+const opt = (vals, cur) => vals.map(([v, l]) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${l}</option>`).join("");
+const SCORE = [["", "–"], [0, "0"], [1, "1"], [2, "2"], [3, "3"]];
+const STICKY = [["", "–"], ["alacsony", "alacsony"], ["közepes", "közepes"], ["magas", "magas"]];
+const SCARY = [["", "–"], ["nincs", "nincs"], ["enyhe", "enyhe"], ["erős", "erős"]];
+const STATUS = { kesz: "kész", uj: "vár", feldolgozas: "feldolgozás", hiba: "hiba" };
+
+function renderStories() {
+  const q = $("#lib-filter").value.trim().toLowerCase();
+  const onlyUnsorted = $("#lib-unsorted").checked;
+  const rows = stories.filter((s) => (!q || (s.title + " " + s.series).toLowerCase().includes(q))
+    && (!onlyUnsorted || !(s.bands || []).length || s.heart == null || s.mind == null));
+  $("#lib tbody").innerHTML = rows.map((s) => `<tr data-id="${s.id}" class="${s.status === "hiba" ? "err" : ""}">
+    <td class="title"><input value="${esc(s.title)}" data-f="title">
+      <div class="sub">${esc(s.series)} ${esc(s.episode)} <span class="tag ${s.status}">${STATUS[s.status] || s.status}</span>
+      ${s.status === "hiba" ? `<span title="${esc(s.error)}">⚠</span> <a href="#" data-retry>újra</a>` : ""}</div></td>
+    <td>${fmtDur(s.duration)}</td>
+    <td><div class="bands">${Object.keys(BAND_LABEL).map((b) => `<label><input type="checkbox" data-band="${b}" ${(s.bands || []).includes(b) ? "checked" : ""}>${BAND_LABEL[b]}</label>`).join("")}</div></td>
+    <td><select data-f="heart">${opt(SCORE, s.heart)}</select></td>
+    <td><select data-f="mind">${opt(SCORE, s.mind)}</select></td>
+    <td><select data-f="sticky">${opt(STICKY, s.sticky)}</select></td>
+    <td><select data-f="scary">${opt(SCARY, s.scary)}</select></td>
+    <td><input type="checkbox" data-f="enabled" ${s.enabled !== false ? "checked" : ""}></td></tr>`).join("")
+    || `<tr><td colspan="8" class="muted">Még nincs mese a tárban — húzz be néhányat a Mesek mappába.</td></tr>`;
+}
+async function saveStory(tr, patch) {
+  const rec = await api("/api/admin/stories/" + tr.dataset.id, patch);
+  const i = stories.findIndex((s) => s.id === rec.id);
+  if (i >= 0) stories[i] = rec;
+  tr.classList.add("saved");
+  setTimeout(() => tr.classList.remove("saved"), 700);
+}
+$("#lib").addEventListener("change", (e) => {
+  const tr = e.target.closest("tr[data-id]");
+  if (!tr) return;
+  const el = e.target;
+  if (el.dataset.band) {
+    const bands = [...tr.querySelectorAll("[data-band]")].filter((x) => x.checked).map((x) => x.dataset.band);
+    return saveStory(tr, { bands });
+  }
+  const f = el.dataset.f;
+  if (!f) return;
+  saveStory(tr, { [f]: el.type === "checkbox" ? el.checked : el.value });
+});
+$("#lib").addEventListener("click", (e) => {
+  if (e.target.matches("[data-retry]")) { e.preventDefault(); saveStory(e.target.closest("tr"), { retry: true }).then(loadStories); }
+});
+$("#lib-filter").addEventListener("input", renderStories);
+$("#lib-unsorted").addEventListener("change", renderStories);
+async function loadStories() { stories = (await api("/api/admin/stories")).stories || []; renderStories(); }
+
+// ------------------------------------------------------------ Wi-Fi
+$("#wifi-scan").onclick = async (e) => {
+  e.target.disabled = true;
+  $("#wifi-list").innerHTML = "<p class='muted'>Keresés…</p>";
+  const r = await api("/api/admin/wifi").catch(() => ({ networks: [] }));
+  e.target.disabled = false;
+  $("#wifi-list").innerHTML = r.networks.length ? r.networks.map((n) =>
+    `<button data-ssid="${esc(n.ssid)}">${n.active ? "✓ " : ""}${esc(n.ssid)} <span class="muted small">· jel: ${n.signal}% ${n.security ? "· " + esc(n.security) : "· nyílt"}</span></button>`).join("")
+    : "<p class='muted'>Nem találtam Wi-Fi hálózatot. Lehet, hogy a gépben nincs Wi-Fi kártya — ilyenkor egy USB-s Wi-Fi adapter segít.</p>";
+};
+$("#wifi-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ssid]");
+  if (!b) return;
+  $("#wifi-ssid").textContent = b.dataset.ssid;
+  $("#wifi-form").hidden = false;
+  $("#wifi-pw").value = "";
+  $("#wifi-pw").focus();
+});
+$("#wifi-form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("#wifi-msg").className = "muted"; $("#wifi-msg").textContent = "Csatlakozás…";
+  const r = await api("/api/admin/wifi", { ssid: $("#wifi-ssid").textContent, password: $("#wifi-pw").value });
+  $("#wifi-msg").className = r.ok ? "ok" : "bad";
+  $("#wifi-msg").textContent = r.ok ? "Sikerült, a gép most Wi-Fin is elérhető." : "Nem sikerült: " + r.out;
+  $("#wifi-pw").value = "";
+  refreshStatus();
+};
+
+// ------------------------------------------------------------ napló
+async function loadLog() { $("#log").textContent = (await api("/api/admin/log")).lines.join("\n"); }
+$("#log-refresh").onclick = loadLog;
+document.querySelector("details").addEventListener("toggle", (e) => e.target.open && loadLog());
+
+// ------------------------------------------------------------ indulás
+refreshStatus(); refreshShot(); loadKids(); loadStories();
+setInterval(refreshStatus, 4000);
+setInterval(refreshShot, 3000);
+setInterval(() => { if (!document.activeElement || !document.activeElement.closest("#lib")) loadStories(); }, 30000);

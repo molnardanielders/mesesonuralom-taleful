@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesegép – kezelőoldal</title>
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>Mesegép <small>kezelőoldal</small></div>
+  <nav>
+    <a href="#tv">Tévé</a><a href="#gyerekek">Gyerekek</a><a href="#mesetar">Mesetár</a>
+    <a href="#halozat">Hálózat</a><a href="#gep">Gép</a><a href="/tav" class="pill">Távirányító</a>
+  </nav>
+</header>
+
+<main>
+<section id="tv" class="card">
+  <h2>Mit mutat most a tévé?</h2>
+  <div class="tvwrap">
+    <div class="shotwrap empty" id="shotwrap" style="background:#05040c;border-radius:12px">
+      <img id="shot" alt="">
+      <div class="noshot">A tévé képe most nem érhető el<br>(a felület épp indul, vagy a tévé nincs bekapcsolva).</div>
+    </div>
+    <div class="tvside">
+      <p class="state">Képernyő: <b id="st-screen">–</b></p>
+      <p class="muted" id="st-info"></p>
+      <div class="btns">
+        <button data-post="/api/admin/restart-kiosk">Felület újraindítása</button>
+        <button data-post="/api/admin/update">Frissítés most</button>
+      </div>
+      <p class="label">Hangerő: <b id="st-vol">–</b></p>
+      <div class="btns">
+        <button data-vol="-5%">Halkabb</button>
+        <button data-vol="+5%">Hangosabb</button>
+        <button data-post="/api/admin/audio-fix" class="ghost">Hang a tévén</button>
+      </div>
+      <p class="muted small">Ha nincs hang, a „Hang a tévén” gomb a HDMI-re állítja a kimenetet.</p>
+      <div class="btns"><button id="reboot" class="danger">Gép újraindítása</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="gyerekek" class="card">
+  <h2>Gyerekek</h2>
+  <p class="muted">A korsávot a születési hónapból számolja a gép. Ezek az adatok csak ezen a gépen vannak.</p>
+  <div id="kids"></div>
+  <div class="btns"><button id="kid-add" class="ghost">+ Gyerek hozzáadása</button><button id="kid-save">Mentés</button></div>
+  <p class="ok" id="kid-msg"></p>
+</section>
+
+<section id="mesetar" class="card">
+  <h2>Mesetár</h2>
+  <div class="howto">
+    <b>Mesék hozzáadása a Macről:</b> Finder → Ugrás → Csatlakozás szerverhez… →
+    <code id="smb">smb://mesegep.local</code> → a <b>Mesek</b> mappába húzd be a mesék mappáit
+    (sorozatonként egy mappa). A gép magától felismeri és lejátszható formára alakítja őket.
+  </div>
+  <p class="muted" id="lib-sum"></p>
+  <div class="libtools">
+    <input id="lib-filter" type="search" placeholder="Keresés cím vagy sorozat szerint">
+    <label class="chk"><input type="checkbox" id="lib-unsorted"> csak a még be nem soroltak</label>
+    <button data-post="/api/admin/rescan" class="ghost">Újraolvasás</button>
+  </div>
+  <div class="tablewrap">
+    <table id="lib">
+      <thead><tr>
+        <th>Mese</th><th>Hossz</th><th>Korsáv</th><th title="0 nincs · 1 érintőleges · 2 jelen van · 3 fő téma">Szív</th>
+        <th title="0 nincs · 1 érintőleges · 2 jelen van · 3 fő téma">Ész</th><th>Tapadás</th><th>Ijesztő</th><th>Aktív</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p class="muted small">Minden változás azonnal mentődik. A pontozás: 0 nincs · 1 érintőleges · 2 jelen van · 3 a mese fő témája.</p>
+</section>
+
+<section id="halozat" class="card">
+  <h2>Hálózat és Wi-Fi</h2>
+  <div id="net"></div>
+  <div class="btns"><button id="wifi-scan" class="ghost">Wi-Fi hálózatok keresése</button></div>
+  <div id="wifi-list"></div>
+  <form id="wifi-form" hidden>
+    <p>Csatlakozás ide: <b id="wifi-ssid"></b></p>
+    <input id="wifi-pw" type="password" placeholder="Wi-Fi jelszó" autocomplete="off">
+    <button type="submit">Csatlakozás</button>
+  </form>
+  <p id="wifi-msg"></p>
+  <p class="muted small">A Wi-Fi jelszava csak ezen a gépen tárolódik. Ha a Wi-Fi működik, a kábel kihúzható.</p>
+</section>
+
+<section id="gep" class="card">
+  <h2>A gép</h2>
+  <dl id="sys"></dl>
+  <details><summary>Napló</summary><pre id="log"></pre><button id="log-refresh" class="ghost">Frissítés</button></details>
+</section>
+</main>
+
+<script src="/admin/admin.js"></script>
+</body>
+</html>

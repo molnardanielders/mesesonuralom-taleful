@@ -1,0 +1,84 @@
+@font-face{font-family:"Nunito";src:url("/app/fonts/Nunito.ttf") format("truetype");font-weight:200 1000;font-display:block}
+:root{
+  --ej:#1b1638;--ej2:#2a1d52;--szilva:#3a1d46;
+  --rozsa:#c62d3f;--rozsa-sotet:#8f1d31;--buzavirag:#5b93d1;--sarga:#f2b40a;--honey:#f0962a;
+  --len:#f4ecdd;--feher:#fffaf1;--halvany:rgba(255,250,241,.62);
+  --r:clamp(18px,1.6vw,34px);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--ej)}
+body{font-family:"Nunito",system-ui,sans-serif;color:var(--feher);cursor:default;
+  background:radial-gradient(120% 90% at 50% 0%,var(--ej2) 0%,var(--ej) 55%,#120f28 100%)}
+#sky{position:fixed;inset:0;pointer-events:none}
+#sky i{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;opacity:.5;animation:tw 4s ease-in-out infinite}
+@keyframes tw{50%{opacity:.12}}
+
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+  gap:4.5vh;padding:6vh 6vw;text-align:center;opacity:0;transition:opacity .8s ease}
+.screen.on{display:flex}
+.screen.vis{opacity:1}
+h1{font-size:clamp(34px,4.6vw,96px);font-weight:850;letter-spacing:-.01em;line-height:1.08}
+.lead{font-size:clamp(20px,2.3vw,48px);color:var(--halvany);line-height:1.35;font-weight:600}
+.hint{position:fixed;bottom:3.5vh;left:0;right:0;font-size:clamp(13px,1vw,20px);color:rgba(255,250,241,.38);font-weight:600}
+
+.tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:2.4vw}
+.tile{font:inherit;color:inherit;border:0;cursor:pointer;background:rgba(255,250,241,.08);
+  border-radius:var(--r);padding:3vh 2.6vw;min-width:16vw;outline:none;
+  box-shadow:0 0 0 3px rgba(255,250,241,.08);transition:transform .25s ease,box-shadow .25s ease,background .25s}
+.tile.focus{transform:scale(1.07);background:rgba(255,250,241,.16);box-shadow:0 0 0 .5vw var(--sarga),0 0 4vw rgba(242,180,10,.35)}
+.tile.small{min-width:auto;font-size:clamp(18px,1.6vw,34px);font-weight:800;padding:2vh 3vw}
+
+.kids .tile{display:flex;flex-direction:column;align-items:center;gap:1.4vh;min-width:17vw}
+.kid-dot{width:clamp(80px,8vw,170px);height:clamp(80px,8vw,170px);border-radius:50%;display:grid;place-items:center;
+  font-size:clamp(40px,4vw,86px);font-weight:900;color:#fff}
+.kid-name{font-size:clamp(24px,2.4vw,52px);font-weight:850}
+.kid-age{font-size:clamp(15px,1.3vw,28px);color:var(--halvany);font-weight:700}
+
+.choice{gap:6vw}
+.pict{padding:5vh 4vw;min-width:24vw}
+.pict svg{width:clamp(150px,15vw,320px);height:auto;display:block}
+.heart svg path{fill:var(--rozsa)}
+.mind svg path{fill:var(--buzavirag)}
+.mind svg .fold{fill:none;stroke:#2f5e95;stroke-width:4;stroke-linecap:round}
+
+.stories .tile{width:25vw;min-height:24vh;display:flex;flex-direction:column;justify-content:space-between;gap:2vh;text-align:left}
+.st-series{font-size:clamp(14px,1.15vw,24px);color:var(--sarga);font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.st-title{font-size:clamp(22px,2vw,44px);font-weight:850;line-height:1.15}
+.st-len{display:flex;align-items:center;gap:.6vw;font-size:clamp(15px,1.25vw,26px);color:var(--halvany);font-weight:700}
+
+/* csillagok */
+.starrow{display:flex;gap:1.2vw;align-items:center;justify-content:center}
+.star{width:clamp(34px,3.4vw,72px);height:clamp(34px,3.4vw,72px);transition:filter 2.5s ease,opacity 2.5s ease,transform 2.5s ease}
+.starrow.big .star{width:clamp(60px,6vw,130px);height:clamp(60px,6vw,130px)}
+.st-len .star{width:clamp(16px,1.3vw,28px);height:clamp(16px,1.3vw,28px)}
+.star .body{fill:var(--sarga)}
+.star .eye{fill:#5a3a00}
+.star .sleep{display:none;fill:none;stroke:#5a3a00;stroke-width:4;stroke-linecap:round}
+.star.asleep{filter:grayscale(.85) brightness(.55);opacity:.7;transform:rotate(-12deg) scale(.92)}
+.star.asleep .eye,.star.asleep .smile{display:none}
+.star.asleep .sleep{display:inline}
+
+#s-play{padding:0;background:#000;gap:0}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.overlay{position:absolute;left:3vw;bottom:3.5vh;display:flex;align-items:center;gap:1.6vw;opacity:.82}
+.soon{display:none;background:rgba(27,22,56,.75);border-radius:999px;padding:.8vh 1.6vw;font-weight:800;
+  font-size:clamp(16px,1.4vw,30px);color:var(--feher)}
+.soon.on{display:block}
+.paused{display:none;position:absolute;inset:0;place-items:center;background:rgba(0,0,0,.55);
+  font-size:clamp(30px,3.5vw,72px);font-weight:900}
+.paused.on{display:grid}
+
+/* a nagy gomb */
+.bigbutton{width:clamp(200px,20vw,420px);height:clamp(200px,20vw,420px);border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 38% 32%,#ffc94d,var(--honey) 55%,#c96a12);
+  box-shadow:0 1.2vw 0 #9a4f0c,0 0 0 1.2vw rgba(242,180,10,.18),0 0 6vw rgba(242,180,10,.45);
+  animation:pulse 2.6s ease-in-out infinite}
+.bigbutton span{font-size:clamp(22px,2.2vw,46px);font-weight:900;color:#4a2400}
+@keyframes pulse{50%{box-shadow:0 1.2vw 0 #9a4f0c,0 0 0 2.6vw rgba(242,180,10,.08),0 0 8vw rgba(242,180,10,.6)}}
+.bigbutton.pressed{animation:none;transform:translateY(1vw);box-shadow:0 .2vw 0 #9a4f0c,0 0 3vw rgba(242,180,10,.4)}
+
+.moon{border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff6d6,#f2d58a 60%,#d8b25a);
+  box-shadow:0 0 5vw rgba(242,213,138,.35)}
+.moon.big{width:clamp(110px,10vw,220px);height:clamp(110px,10vw,220px)}
+.moon.small{width:clamp(40px,3vw,64px);height:clamp(40px,3vw,64px);opacity:.25;position:absolute;right:6vw;top:7vh}
+#s-sleep{background:#05040c}
