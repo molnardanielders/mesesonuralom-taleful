@@ -27,7 +27,7 @@ button:disabled{opacity:.5;cursor:wait}
 .state{margin:0;font-size:17px}.label{margin:12px 0 0;font-weight:700}
 input,select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff;color:var(--tinta)}
 .kid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
-.kid input[type=text]{width:180px}.kid input[type=color]{width:44px;height:36px;padding:2px}
+.kid input[type=text]{width:180px}
 .howto{background:var(--len);border-radius:12px;padding:10px 14px;margin-bottom:10px}
 code{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
 .libtools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
@@ -66,3 +66,10 @@ button.done{background:var(--zold)}
   background:var(--zold);color:#fff;font-weight:800;padding:12px 20px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);max-width:calc(100vw - 32px);z-index:50}
 #toast.bad{background:var(--rozsa)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+.swatch-pick{position:relative;display:inline-flex}
+.swatch{width:36px;height:36px;padding:0;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.swatch.cur{box-shadow:0 0 0 2px var(--ej)}
+.palette{position:absolute;top:42px;left:0;z-index:20;display:grid;grid-template-columns:repeat(4,36px);gap:8px;
+  background:var(--feher);padding:10px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.palette[hidden]{display:none}
+.palette .swatch.on{box-shadow:0 0 0 3px var(--ej)}

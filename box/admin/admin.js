@@ -88,11 +88,19 @@ $("#reboot").onclick = async () => {
 
 // ------------------------------------------------------------ gyerekek
 let kids = [];
+// egyszerű színskála: a tévén fehér betűvel is jól olvasható színek
+const PALETTE = [["#c62d3f", "piros"], ["#e07a1f", "narancs"], ["#c9a100", "mustár"], ["#3b9655", "zöld"],
+  ["#1f9a9a", "türkiz"], ["#3f73c4", "kék"], ["#7d4bb8", "lila"], ["#c8407e", "rózsaszín"]];
+const swatches = (i, cur) => `<span class="swatch-pick">
+    <button type="button" class="swatch cur" style="background:${esc(cur)}" data-open="${i}" title="Szín választása" aria-label="Szín választása"></button>
+    <span class="palette" hidden>${PALETTE.map(([c, n]) =>
+      `<button type="button" class="swatch${c === cur ? " on" : ""}" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}"></button>`).join("")}</span>
+  </span>`;
 function renderKids() {
   $("#kids").innerHTML = kids.map((k, i) => `<div class="kid" data-i="${i}">
     <input type="text" value="${esc(k.name)}" placeholder="Név" data-f="name">
     <label class="muted small">Született: <input type="month" value="${esc(k.birth)}" data-f="birth"></label>
-    <input type="color" value="${esc(k.color || "#c62d3f")}" data-f="color" title="Szín">
+    ${swatches(i, k.color || "#c62d3f")}
     <button class="ghost" data-del="${i}">Törlés</button></div>`).join("") || "<p class='muted'>Még nincs gyerek beállítva — a tévén addig egy „Próba” profil látszik.</p>";
 }
 // van-e mentetlen változás: a Mentés gomb kiemelve, alatta figyelmeztetés
@@ -107,9 +115,22 @@ $("#kids").addEventListener("input", (e) => {
   if (row && e.target.dataset.f) { kids[+row.dataset.i][e.target.dataset.f] = e.target.value; setKidsDirty(true); }
 });
 $("#kids").addEventListener("click", (e) => {
-  if (e.target.dataset.del != null) { kids.splice(+e.target.dataset.del, 1); renderKids(); setKidsDirty(true); }
+  const t = e.target;
+  if (t.dataset.del != null) { kids.splice(+t.dataset.del, 1); renderKids(); setKidsDirty(true); return; }
+  if (t.dataset.open != null) {   // 1. kattintás: a skála kinyílik (a többi bezárul)
+    const pal = t.nextElementSibling, wasOpen = !pal.hidden;
+    document.querySelectorAll("#kids .palette").forEach((p) => (p.hidden = true));
+    pal.hidden = wasOpen; return;
+  }
+  if (t.dataset.color) {          // 2. kattintás: kiválasztva, a skála bezárul
+    const i = +t.closest(".kid").dataset.i;
+    kids[i].color = t.dataset.color; renderKids(); setKidsDirty(true);
+  }
 });
-$("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: ["#c62d3f", "#5b93d1", "#3b9655", "#f0962a"][kids.length % 4] }); renderKids(); setKidsDirty(true); };
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".swatch-pick")) document.querySelectorAll("#kids .palette").forEach((p) => (p.hidden = true));
+});
+$("#kid-add").onclick = () => { kids.push({ name: "", birth: "", color: PALETTE[(kids.length * 3) % PALETTE.length][0] }); renderKids(); setKidsDirty(true); };
 $("#kid-save").onclick = async () => {
   const msg = $("#kid-msg"), btn = $("#kid-save");
   const bad = kids.filter((k) => !k.name.trim() || !/^\d{4}-\d{2}$/.test(k.birth));
