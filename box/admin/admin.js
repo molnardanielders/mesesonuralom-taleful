@@ -187,3 +187,10 @@ refreshStatus(); refreshShot(); loadKids(); loadStories();
 setInterval(refreshStatus, 4000);
 setInterval(refreshShot, 3000);
 setInterval(() => { if (!document.activeElement || !document.activeElement.closest("#lib")) loadStories(); }, 30000);
+
+// a Mac-es linkek ugyanarra a címre mutassanak, amin a kezelőoldalt megnyitották (mesegep.local vagy IP)
+(() => {
+  const h = location.hostname.includes(":") ? `[${location.hostname}]` : location.hostname;
+  $("#lnk-vnc").href = `vnc://${h}`;
+  $("#lnk-smb").href = `smb://${h}/Mesek`;
+})();
