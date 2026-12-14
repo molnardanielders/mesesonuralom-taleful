@@ -85,9 +85,25 @@
 <section id="nyers" class="card">
   <h2>Nyers anyagok</h2>
   <div class="howto">
-    A <b>Mesek/Nyers</b> mappába tett fájlokat a gép <b>nem</b> alakítja át, és a tévén sem jelennek meg.
+    A <b>Mesek/Nyers</b> mappába tett és a <b>NAS-forrásban</b> lévő fájlokat a gép <b>nem</b> alakítja át, és a tévén sem jelennek meg.
     Csak megvizsgálja őket: milyen hosszúak, van-e magyar hangsáv, felirat és fejezetjel.
     Ebből látszik, melyik mennyi munkát igényel. A darabolás ide kerül majd.
+  </div>
+  <div class="nasbox">
+    <h3>NAS-forrás <span id="nas-state" class="tag">…</span></h3>
+    <p class="small" id="nas-msg"></p>
+    <form id="nas-form" autocomplete="off">
+      <label>NAS címe <input id="nas-host" placeholder="pl. DiskStation.local vagy 192.168.0.10" required></label>
+      <label>Mappa <input id="nas-path" value="Video/Mesegep" required></label>
+      <label>Felhasználó <input id="nas-user" value="mesegep" required></label>
+      <label>Jelszó <input id="nas-pass" type="password" autocomplete="new-password" placeholder="a NAS-felhasználó jelszava"></label>
+      <div class="btns">
+        <button type="submit">Csatlakozás</button>
+        <button type="button" id="nas-off" class="ghost">Leválasztás</button>
+      </div>
+      <p class="muted small">A gép csak olvasásra csatolja a mappát, és kizárólag egy <b>Mesegep</b> nevű mappát fogad el.
+        A jelszó csak a mesegépen tárolódik, védett helyen; a kezelőoldal sem mutatja vissza.</p>
+    </form>
   </div>
   <p class="muted" id="raw-sum">Betöltés…</p>
   <div class="tablewrap">

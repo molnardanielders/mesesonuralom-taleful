@@ -339,3 +339,43 @@ async function loadRaw() {
   } catch { /* a gép épp újraindulhat: később újra */ }
 }
 loadRaw(); setInterval(loadRaw, 15000);
+
+// ------------------------------------------------------------ NAS-forrás
+let nasPoll = null;
+async function loadNas() {
+  let n;
+  try { n = await api("/api/admin/nas"); } catch { return; }
+  const st = $("#nas-state"), msg = $("#nas-msg");
+  if (n.pending) { st.className = "tag"; st.textContent = "csatlakozás…"; msg.textContent = "A gép most csatlakozik a NAS-hoz."; }
+  else if (n.mounted) { st.className = "tag kesz"; st.textContent = "csatlakozva"; msg.className = "small ok";
+    msg.textContent = `//${n.host}/${n.path} · felhasználó: ${n.user} · csak olvasás`; }
+  else if (n.state === "hiba") { st.className = "tag hiba"; st.textContent = "hiba"; msg.className = "small bad"; msg.textContent = n.message; }
+  else if (n.configured) { st.className = "tag"; st.textContent = "nincs csatlakozva"; msg.className = "small warn";
+    msg.textContent = (n.message || "A NAS most nem érhető el.") + " A gép pár percenként újrapróbálja."; }
+  else { st.className = "tag"; st.textContent = "nincs beállítva"; msg.className = "small muted";
+    msg.textContent = "Add meg a NAS adatait, és a gép közvetlenül onnan olvassa a meséket."; }
+  if (n.configured && document.activeElement?.closest("#nas-form") == null) {
+    $("#nas-host").value = n.host; $("#nas-path").value = n.path; $("#nas-user").value = n.user;
+  }
+  $("#nas-off").hidden = !n.configured;
+  if (!n.pending && nasPoll) { clearInterval(nasPoll); nasPoll = null; loadRaw(); }
+}
+$("#nas-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("#nas-pass").value) return toast("Add meg a NAS-felhasználó jelszavát.", "bad");
+  const body = { host: $("#nas-host").value.trim(), path: $("#nas-path").value.trim(),
+    user: $("#nas-user").value.trim(), password: $("#nas-pass").value };
+  $("#nas-pass").value = "";
+  try {
+    const r = await api("/api/admin/nas", body);
+    if (r.ok === false) return toast("Nem sikerült elindítani: " + (r.out || ""), "bad");
+    toast("Csatlakozás indítva…");
+    clearInterval(nasPoll); nasPoll = setInterval(loadNas, 2000); loadNas();
+  } catch (err) { toast("Nem sikerült: " + err.message, "bad"); }
+};
+$("#nas-off").onclick = async () => {
+  if (!confirm("Leválasztod a NAS-forrást? A NAS-on semmi nem változik, csak a gép nem olvassa tovább.")) return;
+  try { await api("/api/admin/nas", { action: "off" }); toast("Leválasztás…"); clearInterval(nasPoll); nasPoll = setInterval(loadNas, 2000); }
+  catch (err) { toast("Nem sikerült: " + err.message, "bad"); }
+};
+loadNas(); setInterval(loadNas, 15000);

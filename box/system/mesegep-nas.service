@@ -1,0 +1,9 @@
+[Unit]
+Description=Mesegép – NAS-forrás csatolása (csak olvasás)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/mesegep/system/nas.sh 1
+TimeoutStartSec=90

@@ -27,3 +27,5 @@ sudo
 python3
 ca-certificates
 fonts-dejavu-core
+cifs-utils
+libnss-mdns

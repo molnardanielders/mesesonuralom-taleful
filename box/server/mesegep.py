@@ -33,6 +33,9 @@ PORT = int(os.environ.get("MESEGEP_PORT", "80"))
 DEV = os.environ.get("MESEGEP_DEV") == "1"
 KIOSK_USER_HOME = Path(os.environ.get("MESEGEP_KIOSK_HOME", "/home/mese"))
 CACHE_DIR = STATE_DIR / "cache"
+NAS_MNT = Path(os.environ.get("MESEGEP_NAS_MNT", "/mnt/mesegep-nas"))   # a NAS Mesegep mappája (csak olvasás)
+NAS_CONF = Path(os.environ.get("MESEGEP_NAS_CONF", "/etc/mesegep/nas.json"))
+NAS_PREFIX = "NAS/"
 RAW_NAME, DONE_NAME = "Nyers", "Kész"   # Mesek/Nyers: nyersanyag (nem játszható) · Mesek/Kész: a mesetár
 
 VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".mpg", ".mpeg",
@@ -221,21 +224,40 @@ def scan_raw():
         RAW_BUSY.release()
 
 
-def _scan_raw():
+def raw_sources():
+    """A nyersanyag forrásai: a gépen lévő Nyers mappa és (ha csatolva van) a NAS Mesegep mappája."""
+    src = []
     d = raw_dir() if LIB_DIR.exists() else None
-    found = {}
     if d:
+        src.append(("", d))
+    if os.path.ismount(NAS_MNT):
+        src.append((NAS_PREFIX, NAS_MNT))
+    return src
+
+
+def raw_abs(rel):
+    """Egy nyersanyag-bejegyzés teljes útvonala (a darabolás is ezt használja)."""
+    if rel.startswith(NAS_PREFIX):
+        return NAS_MNT / rel[len(NAS_PREFIX):]
+    d = raw_dir()
+    return d / rel if d else None
+
+
+def _scan_raw():
+    found = {}
+    for prefix, d in raw_sources():
         for root, dirs, files in os.walk(d):
-            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            dirs[:] = [x for x in dirs if not x.startswith(".") and not x.startswith("@")]   # Synology: @eaDir
             for f in files:
                 p = Path(root) / f
                 if is_candidate(p):
-                    found[str(p.relative_to(d))] = p
+                    found[prefix + str(p.relative_to(d))] = p
     changed = False
     with LOCK:
         files = RAW.data["files"]
+        nas_up = os.path.ismount(NAS_MNT)
         for rel in list(files):
-            if rel not in found:
+            if rel not in found and (nas_up or not rel.startswith(NAS_PREFIX)):
                 del files[rel]; changed = True
         todo = []
         for rel, p in found.items():
@@ -259,6 +281,39 @@ def _scan_raw():
                 RAW.data["files"][rel].update(upd)
                 RAW.save()
         log(f"Nyersanyag megvizsgálva: {rel}")
+
+
+NAS_REQ = STATE_DIR / "nas-keres.json"
+NAS_STATUS = STATE_DIR / "nas-allapot.json"
+NAS_LAST_TRY = [0.0]
+
+
+def nas_info():
+    conf = {}
+    try:
+        conf = json.loads(NAS_CONF.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    st = {}
+    try:
+        st = json.loads(NAS_STATUS.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {"configured": bool(conf), "host": conf.get("host", ""), "path": conf.get("path", ""),
+            "user": conf.get("user", ""), "mounted": os.path.ismount(NAS_MNT),
+            "state": st.get("state", ""), "message": st.get("message", ""), "time": st.get("time", 0),
+            "pending": NAS_REQ.exists()}
+
+
+def nas_trigger():
+    NAS_LAST_TRY[0] = time.time()
+    return run(["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", "mesegep-nas.service"])
+
+
+def nas_keepalive():
+    """Ha be van állítva a NAS, de nincs csatolva (indulás, Wi-Fi-kiesés, alvó NAS), pár percenként újrapróbálja."""
+    if NAS_CONF.exists() and not os.path.ismount(NAS_MNT) and time.time() - NAS_LAST_TRY[0] > 180:
+        nas_trigger()
 
 
 def scan_library():
@@ -404,6 +459,7 @@ def worker():
         try:
             if time.time() - last_scan > 30:
                 ensure_folders()
+                nas_keepalive()
                 scan_library()
                 scan_raw()
                 last_scan = time.time()
@@ -678,6 +734,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stories = sorted(CATALOG.data["stories"].values(),
                                  key=lambda s: (s.get("series", ""), s.get("episode", ""), s.get("title", "")))
             return self.send_json({"stories": stories, "bands": BANDS})
+        if p == "/api/admin/nas":
+            return self.send_json(nas_info())
         if p == "/api/admin/raw":
             with LOCK:
                 files = sorted(RAW.data["files"].values(), key=lambda r: r["path"].lower())
@@ -778,6 +836,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p == "/api/admin/reboot":
             log("Újraindítás kérésre")
             code, out = run(["sudo", "-n", "/usr/bin/systemctl", "reboot"])
+            return self.send_json({"ok": code == 0, "out": out})
+        if p == "/api/admin/nas":
+            # a jelszót a gép csak egy rövid életű, csak a mese felhasználó által olvasható kérésfájlba írja;
+            # a root szkript átveszi, védett helyre teszi és a kérést törli. Naplóba soha nem kerül.
+            if data.get("action") == "off":
+                req = {"action": "off"}
+            else:
+                req = {k: str(data.get(k, ""))[:300] for k in ("host", "path", "user", "password")}
+            fd = os.open(NAS_REQ, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(req, f, ensure_ascii=False)
+            log("NAS-forrás: " + ("kikapcsolás kérve" if req.get("action") == "off"
+                                  else f"beállítás kérve ({req.get('host')}/{req.get('path')}, {req.get('user')})"))
+            try:
+                NAS_STATUS.unlink()
+            except OSError:
+                pass
+            code, out = nas_trigger()
+            if code != 0:
+                NAS_REQ.unlink(missing_ok=True)
             return self.send_json({"ok": code == 0, "out": out})
         if p == "/api/admin/poweroff":
             log("Kikapcsolás kérésre")
