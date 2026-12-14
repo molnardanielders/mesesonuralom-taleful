@@ -22,6 +22,8 @@ function toast(text, kind = "ok") {
 }
 const hhmm = () => new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
 const fmtDur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "–");
+const fmtT = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
 const fmtGB = (b) => (b / 1e9).toFixed(0) + " GB";
 const fmtUp = (s) => (s > 86400 ? `${Math.floor(s / 86400)} nap ` : "") + `${Math.floor((s % 86400) / 3600)} óra ${Math.floor((s % 3600) / 60)} perc`;
 
@@ -297,3 +299,43 @@ setInterval(() => { if (!document.activeElement || !document.activeElement.close
   $("#lnk-vnc").href = `vnc://${h}`;
   $("#lnk-smb").href = `smb://${h}/Mesek`;
 })();
+
+// ------------------------------------------------------------ Nyers anyagok (csak vizsgálat)
+const LANGS = { hun: "magyar", hu: "magyar", eng: "angol", en: "angol", ger: "német", deu: "német", de: "német",
+  fre: "francia", fra: "francia", spa: "spanyol", ita: "olasz", pol: "lengyel", cze: "cseh", ces: "cseh",
+  slo: "szlovák", slk: "szlovák", rus: "orosz", rum: "román", ron: "román", jpn: "japán" };
+const langName = (l) => LANGS[l] || (l && l !== "und" ? l : "ismeretlen");
+const isHu = (t) => ["hun", "hu"].includes(t.lang) || /magyar|hungar/i.test(t.title || "");
+const fmtSize = (b) => b > 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.round(b / 1e6) + " MB";
+function rawRow(r) {
+  const i = r.info;
+  if (r.status === "vizsgalat") return `<tr><td>${esc(r.path)}</td><td colspan="5" class="muted">vizsgálat folyamatban…</td></tr>`;
+  if (r.status === "hiba" || !i) return `<tr><td>${esc(r.path)}</td><td colspan="5" class="bad">Nem olvasható: ${esc(r.error || "ismeretlen hiba")}</td></tr>`;
+  const hu = i.audio.some(isHu);
+  const audio = i.audio.map((a) => `<span class="tag ${isHu(a) ? "kesz" : ""}">${esc(langName(a.lang))}</span>`).join(" ")
+    + (i.audio.length && !hu ? ` <span class="warn small">nincs jelölt magyar sáv</span>` : "") || "<span class='bad'>nincs hang</span>";
+  const subs = i.subs.map((x) => `<span class="tag">${esc(langName(x.lang))}</span>`).join(" ") || "<span class='muted'>–</span>";
+  const ch = i.chapters.length
+    ? `<details><summary>${i.chapters.length} fejezet</summary><ol class="chaps">${i.chapters.map((c) =>
+        `<li>${fmtT(c.start)}–${fmtT(c.end)} ${esc(c.title)}</li>`).join("")}</ol></details>`
+    : "<span class='muted'>nincs</span>";
+  const vid = i.video ? `${esc(i.video.codec)} · ${i.video.w}×${i.video.h}` : "–";
+  return `<tr><td>${esc(r.path)}<div class="muted small">${fmtSize(r.size)}</div></td><td>${fmtT(i.duration)}</td>
+    <td>${vid}</td><td>${audio}</td><td>${subs}</td><td>${ch}</td></tr>`;
+}
+async function loadRaw() {
+  try {
+    const r = await api("/api/admin/raw");
+    const open = new Set([...document.querySelectorAll("#raw details[open]")].map((d) => d.closest("tr").rowIndex));
+    $("#raw tbody").innerHTML = r.files.map(rawRow).join("") ||
+      `<tr><td colspan="6" class="muted">A Nyers mappa üres.</td></tr>`;
+    document.querySelectorAll("#raw tbody tr").forEach((tr) => { if (open.has(tr.rowIndex)) tr.querySelector("details")?.setAttribute("open", ""); });
+    const n = r.files.length, ok = r.files.filter((x) => x.status === "kesz");
+    const total = ok.reduce((a, x) => a + (x.info.duration || 0), 0);
+    $("#raw-sum").textContent = n ? `${n} fájl, összesen ${fmtT(total)}` +
+      ` · fejezetjeles: ${ok.filter((x) => x.info.chapters.length).length}` +
+      ` · magyar hanggal: ${ok.filter((x) => x.info.audio.some(isHu)).length}` +
+      (r.files.some((x) => x.status === "vizsgalat") ? " · vizsgálat folyamatban…" : "") : "";
+  } catch { /* a gép épp újraindulhat: később újra */ }
+}
+loadRaw(); setInterval(loadRaw, 15000);

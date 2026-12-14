@@ -10,7 +10,7 @@
 <header>
   <div class="brand"><span class="dot"></span>Mesegép <small>kezelőoldal</small></div>
   <nav>
-    <a href="#tv">Tévé</a><a href="#gyerekek">Gyerekek</a><a href="#mesetar">Mesetár</a>
+    <a href="#tv">Tévé</a><a href="#gyerekek">Gyerekek</a><a href="#mesetar">Mesetár</a><a href="#nyers">Nyers</a>
     <a href="#halozat">Hálózat</a><a href="#gep">Gép</a><a href="/tav" class="pill">Távirányító</a>
   </nav>
 </header>
@@ -60,8 +60,9 @@
   <h2>Mesetár</h2>
   <div class="howto">
     <b>Mesék hozzáadása a Macről:</b> Finder → Ugrás → Csatlakozás szerverhez… →
-    <code id="smb">smb://mesegep.local</code> → a <b>Mesek</b> mappába húzd be a mesék mappáit
-    (sorozatonként egy mappa). A gép magától felismeri és lejátszható formára alakítja őket.
+    <code id="smb">smb://mesegep.local</code> → <b>Mesek</b>. A kész, külön részekben lévő meséket a
+    <b>Kész</b> mappába tedd, sorozatonként egy mappába (a mappa neve lesz a sorozat neve). A gép magától
+    felismeri és lejátszható formára alakítja őket. Ami még vágásra vár, az a <b>Nyers</b> mappába kerüljön.
   </div>
   <p class="muted" id="lib-sum"></p>
   <div class="libtools">
@@ -79,6 +80,22 @@
     </table>
   </div>
   <p class="muted small">Minden változás azonnal mentődik. A pontozás: 0 nincs · 1 érintőleges · 2 jelen van · 3 a mese fő témája.</p>
+</section>
+
+<section id="nyers" class="card">
+  <h2>Nyers anyagok</h2>
+  <div class="howto">
+    A <b>Mesek/Nyers</b> mappába tett fájlokat a gép <b>nem</b> alakítja át, és a tévén sem jelennek meg.
+    Csak megvizsgálja őket: milyen hosszúak, van-e magyar hangsáv, felirat és fejezetjel.
+    Ebből látszik, melyik mennyi munkát igényel. A darabolás ide kerül majd.
+  </div>
+  <p class="muted" id="raw-sum">Betöltés…</p>
+  <div class="tablewrap">
+    <table id="raw">
+      <thead><tr><th>Fájl</th><th>Hossz</th><th>Kép</th><th>Hang</th><th>Felirat</th><th>Fejezetek</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </section>
 
 <section id="halozat" class="card">

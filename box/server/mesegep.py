@@ -21,6 +21,7 @@ import socket
 import subprocess
 import threading
 import time
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -32,6 +33,7 @@ PORT = int(os.environ.get("MESEGEP_PORT", "80"))
 DEV = os.environ.get("MESEGEP_DEV") == "1"
 KIOSK_USER_HOME = Path(os.environ.get("MESEGEP_KIOSK_HOME", "/home/mese"))
 CACHE_DIR = STATE_DIR / "cache"
+RAW_NAME, DONE_NAME = "Nyers", "Kész"   # Mesek/Nyers: nyersanyag (nem játszható) · Mesek/Kész: a mesetár
 
 VIDEO_EXT = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".mpg", ".mpeg",
              ".ts", ".m2ts", ".wmv", ".flv", ".vob"}
@@ -141,6 +143,124 @@ def is_candidate(p):
         return False
 
 
+def nfc(name):
+    """A Mac a fájlneveket máshogy kódolja (NFD); összehasonlítás előtt egységesítünk."""
+    return unicodedata.normalize("NFC", name)
+
+
+def series_of(rel):
+    """A sorozat neve az a mappa, amelyikben a fájl közvetlenül van (a Kész csoportmappa nem sorozat)."""
+    parts = [nfc(x) for x in Path(rel).parts[:-1]]
+    if parts and parts[0] == DONE_NAME:
+        parts = parts[1:]
+    return parts[-1] if parts else ""
+
+
+def ensure_folders():
+    if not LIB_DIR.exists():
+        return
+    for name in (RAW_NAME, DONE_NAME):
+        if not any(nfc(d.name) == name for d in LIB_DIR.iterdir() if d.is_dir()):
+            (LIB_DIR / name).mkdir()
+
+
+RAW = JsonStore(STATE_DIR / "nyers.json", {"files": {}})
+
+
+def raw_dir():
+    for d in LIB_DIR.iterdir():
+        if d.is_dir() and nfc(d.name) == RAW_NAME:
+            return d
+    return None
+
+
+def lang_of(st):
+    t = st.get("tags", {}) or {}
+    return (t.get("language") or t.get("LANGUAGE") or "").lower(), (t.get("title") or t.get("TITLE") or "")
+
+
+def inspect_raw(path):
+    """Csak a fájl fejlécét olvassa (gyors): hossz, sávok, feliratok, fejezetek."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+         "-show_chapters", str(path)], capture_output=True, text=True, timeout=120)
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip()[:300] or "ffprobe hiba")
+    info = json.loads(out.stdout or "{}")
+    streams = info.get("streams", [])
+    v = next((x for x in streams if x.get("codec_type") == "video"
+              and not (x.get("disposition") or {}).get("attached_pic")), None)
+    audio, subs = [], []
+    for x in streams:
+        lang, title = lang_of(x)
+        if x.get("codec_type") == "audio":
+            audio.append({"lang": lang, "title": title, "codec": x.get("codec_name", ""), "ch": x.get("channels", 0)})
+        elif x.get("codec_type") == "subtitle":
+            subs.append({"lang": lang, "title": title, "codec": x.get("codec_name", "")})
+    chapters = [{"start": round(float(c.get("start_time", 0)), 2), "end": round(float(c.get("end_time", 0)), 2),
+                 "title": (c.get("tags") or {}).get("title", "")} for c in info.get("chapters", [])]
+    fmt = info.get("format", {})
+    return {
+        "duration": round(float(fmt.get("duration") or 0), 1),
+        "container": fmt.get("format_name", ""),
+        "video": {"codec": v.get("codec_name", ""), "w": v.get("width", 0), "h": v.get("height", 0)} if v else None,
+        "audio": audio, "subs": subs, "chapters": chapters,
+    }
+
+
+RAW_BUSY = threading.Lock()
+
+
+def scan_raw():
+    """A Nyers mappa fájljainak felvétele és megvizsgálása (nem alakítja át őket)."""
+    if not RAW_BUSY.acquire(blocking=False):   # már fut egy vizsgálat
+        return
+    try:
+        _scan_raw()
+    finally:
+        RAW_BUSY.release()
+
+
+def _scan_raw():
+    d = raw_dir() if LIB_DIR.exists() else None
+    found = {}
+    if d:
+        for root, dirs, files in os.walk(d):
+            dirs[:] = [x for x in dirs if not x.startswith(".")]
+            for f in files:
+                p = Path(root) / f
+                if is_candidate(p):
+                    found[str(p.relative_to(d))] = p
+    changed = False
+    with LOCK:
+        files = RAW.data["files"]
+        for rel in list(files):
+            if rel not in found:
+                del files[rel]; changed = True
+        todo = []
+        for rel, p in found.items():
+            st = p.stat()
+            rec = files.get(rel)
+            if rec and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime:
+                continue
+            files[rel] = {"path": rel, "size": st.st_size, "mtime": st.st_mtime, "status": "vizsgalat",
+                          "error": "", "info": None, "added": time.time()}
+            todo.append(rel); changed = True
+        if changed:
+            RAW.save()
+    for rel in todo:
+        try:
+            info = inspect_raw(found[rel])
+            upd = {"status": "kesz", "info": info}
+        except Exception as e:
+            upd = {"status": "hiba", "error": str(e)[:300]}
+        with LOCK:
+            if rel in RAW.data["files"]:
+                RAW.data["files"][rel].update(upd)
+                RAW.save()
+        log(f"Nyersanyag megvizsgálva: {rel}")
+
+
 def scan_library():
     """Új fájlok felvétele, eltűntek törlése. Visszaadja a változások számát."""
     if not LIB_DIR.exists():
@@ -148,6 +268,8 @@ def scan_library():
     found = {}
     for root, dirs, files in os.walk(LIB_DIR):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
+        if Path(root) == LIB_DIR:   # a Nyers mappa nem része a mesetárnak
+            dirs[:] = [d for d in dirs if nfc(d) != RAW_NAME]
         for f in files:
             p = Path(root) / f
             if is_candidate(p):
@@ -169,8 +291,7 @@ def scan_library():
             rec = stories.get(sid)
             if rec and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime:
                 continue
-            parts = Path(rel).parts
-            series = parts[0] if len(parts) > 1 else ""
+            series = series_of(rel)
             m = EP_RE.search(p.stem)
             ep = ""
             if m:
@@ -282,7 +403,9 @@ def worker():
     while True:
         try:
             if time.time() - last_scan > 30:
+                ensure_folders()
                 scan_library()
+                scan_raw()
                 last_scan = time.time()
             with LOCK:
                 todo = [s["id"] for s in CATALOG.data["stories"].values() if s.get("status") == "uj"]
@@ -555,6 +678,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stories = sorted(CATALOG.data["stories"].values(),
                                  key=lambda s: (s.get("series", ""), s.get("episode", ""), s.get("title", "")))
             return self.send_json({"stories": stories, "bands": BANDS})
+        if p == "/api/admin/raw":
+            with LOCK:
+                files = sorted(RAW.data["files"].values(), key=lambda r: r["path"].lower())
+            return self.send_json({"files": files, "raw": RAW_NAME, "done": DONE_NAME})
         if p == "/api/admin/log":
             return self.send_json({"lines": list(LOG)[-200:]})
         if p == "/api/admin/wifi":
@@ -636,7 +763,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             broadcast({"type": "catalog"})
             return self.send_json(rec)
         if p == "/api/admin/rescan":
+            ensure_folders()
             n = scan_library()
+            threading.Thread(target=scan_raw, daemon=True).start()
             return self.send_json({"changes": n})
         if p == "/api/admin/restart-kiosk":
             code, out = run(["pkill", "-f", "mesegep-kiosk"])
