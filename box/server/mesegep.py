@@ -132,6 +132,17 @@ def clean_title(stem):
     return t or stem
 
 
+def story_title(stem, series):
+    """A mesetárban a cím a sorozatnév és a sorszám nélkül látszik („Sorozat S01E03 - Cím" → „Cím")."""
+    t = clean_title(stem)
+    m = re.match(r"^(.*?)\s+[sS]\d{1,2}[eE]\d{1,3}\s*(?:-\s*)?(.*)$", t)
+    if m and m.group(2):
+        return m.group(2).strip()
+    if series and nfc(t).casefold().startswith(nfc(series).casefold() + " - "):
+        return t[len(series) + 3:].strip() or t
+    return t
+
+
 def is_candidate(p):
     n = p.name
     if n.startswith(".") or n.startswith("._"):
@@ -211,6 +222,189 @@ def inspect_raw(path):
     }
 
 
+SIDE_EXT = (".nfo", ".vsmeta", ".srt", ".ass", ".sub", ".idx", ".jpg", ".png")
+
+
+def sidecars(p):
+    """A videó melletti, azonos nevű kísérőfájlok (pl. Mese.nfo, Mese.mkv.vsmeta, Mese.hu.srt)."""
+    out = []
+    try:
+        for x in p.parent.iterdir():
+            if x == p or not x.is_file() or x.suffix.lower() not in SIDE_EXT:
+                continue
+            if x.name.startswith(p.name) or x.stem == p.stem or x.name.startswith(p.stem + "."):
+                out.append(x)
+    except OSError:
+        pass
+    return sorted(out)
+
+
+def read_nfo(p):
+    """Kodi-féle .nfo (XML): cím, évad, rész, leírás. A szöveges „release" nfo-kból nem olvasunk."""
+    import xml.etree.ElementTree as ET
+    for x in sidecars(p):
+        if x.suffix.lower() != ".nfo" or x.stat().st_size > 200_000:
+            continue
+        try:
+            root = ET.fromstring(x.read_bytes())
+        except Exception:
+            continue
+        g = lambda k: (root.findtext(k) or "").strip()
+        res = {"title": g("title"), "season": g("season"), "episode": g("episode"),
+               "plot": g("plot")[:600], "show": g("showtitle")}
+        if any(res.values()):
+            return res
+    return None
+
+
+def raw_group(rel):
+    """A nyersanyag csoportja = a forrás első szintű mappája (általában a sorozat)."""
+    parts = Path(rel).parts
+    if rel.startswith(NAS_PREFIX):
+        parts = parts[1:]
+    return nfc(parts[0]) if len(parts) > 1 else "(egyéb)"
+
+
+SAFE_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+LONG_LIMIT = 26 * 60   # ennél hosszabb nyersanyag darabolásra vár (a Mickey-részek ~24 percesek)
+
+
+def safe_name(t, limit=140):
+    t = SAFE_RE.sub(" ", t)
+    t = re.sub(r"\s{2,}", " ", t).strip(" .-")
+    return t[:limit].rstrip(" .-") or "mese"
+
+
+def episode_name(series, rel, info):
+    """Egységes fájlnév: „Sorozat S01E03 - Cím" (vagy „Sorozat - Cím", ha nincs sorszám)."""
+    stem = Path(rel).stem
+    nfo = (info or {}).get("nfo") or {}
+    m = EP_RE.search(stem)
+    se = None
+    if nfo.get("season", "").isdigit() and nfo.get("episode", "").isdigit():
+        se = (int(nfo["season"]), int(nfo["episode"]))
+    elif m:
+        se = (int(m.group(1) or m.group(3)), int(m.group(2) or m.group(4)))
+    title = nfo.get("title") or ""
+    if not title:
+        t = EP_RE.sub(" ", stem)
+        t = clean_title(t)
+        for name in {series, raw_group(rel)}:            # a sorozat nevét nem ismételjük a címben
+            t = re.sub(re.escape(name), " ", t, flags=re.I)
+        title = re.sub(r"\s{2,}", " ", t).strip(" -._")
+    name = f"{series} S{se[0]:02d}E{se[1]:02d}" if se else series
+    if title and title.casefold() != series.casefold():
+        name += f" - {title}"
+    return safe_name(name)
+
+
+def make_playable(src, dst, duration=0, start=None, end=None):
+    """Böngészőbarát mp4 (h264 + aac, a magyar hangsáv elöl). Ha lehet, átkódolás nélkül."""
+    info = probe(src)
+    streams = info.get("streams", [])
+    video = next((x for x in streams if x.get("codec_type") == "video"
+                  and not x.get("disposition", {}).get("attached_pic")), None)
+    if not video:
+        raise RuntimeError("nincs benne videósáv")
+    audio, _ = pick_audio(streams)
+    v_ok = video.get("codec_name") == "h264" and video.get("pix_fmt") in ("yuv420p", "yuvj420p")
+    a_ok = audio is None or audio.get("codec_name") == "aac"
+    tmp = dst.with_name(dst.stem + ".tmp.mp4")
+    cmd = ["nice", "-n", "15", "ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1"]
+    if start is not None:
+        cmd += ["-ss", f"{start:.3f}"]
+    cmd += ["-i", str(src)]
+    if end is not None:
+        cmd += ["-t", f"{end - (start or 0):.3f}"]
+    cmd += ["-map", f"0:{video['index']}"]
+    if audio is not None:
+        cmd += ["-map", f"0:{audio['index']}"]
+    cmd += ["-c:v", "copy"] if v_ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                                          "-vf", "scale='min(1920,iw)':-2,format=yuv420p"]
+    if audio is not None:
+        cmd += ["-c:a", "copy"] if a_ok else ["-c:a", "aac", "-b:a", "160k", "-ac", "2"]
+        lang = ((audio.get("tags") or {}).get("language") or "").lower()
+        if lang:
+            cmd += ["-metadata:s:a:0", f"language={lang}"]
+    cmd += ["-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart", str(tmp)]
+    total = (end - (start or 0)) if end is not None else (duration or float(info.get("format", {}).get("duration") or 0))
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for line in proc.stdout:
+        if line.startswith("out_time_us=") and total > 0:
+            try:
+                WORK["percent"] = min(99, int(int(line.split("=")[1]) / 1e6 / total * 100))
+            except ValueError:
+                pass
+    proc.wait()
+    if proc.returncode != 0 or not tmp.exists():
+        err = proc.stderr.read().strip()[:300] if proc.stderr else ""
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg hiba: {err}")
+    os.replace(tmp, dst)
+    return "átcsomagolás" if v_ok and a_ok else "átkódolás"
+
+
+def done_dir():
+    for d in LIB_DIR.iterdir():
+        if d.is_dir() and nfc(d.name) == DONE_NAME:
+            return d
+    d = LIB_DIR / DONE_NAME
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def import_one(rel):
+    """Egy nyersanyag átvétele a Kész/<sorozat> mappába (darabolás nélkül)."""
+    with LOCK:
+        rec = dict(RAW.data["files"][rel])
+    job = rec["import"]
+    src = raw_abs(rel)
+    if not src or not src.exists():
+        raise RuntimeError("a forrásfájl nem érhető el (NAS?)")
+    folder = done_dir() / safe_name(job["series"], 80)
+    folder.mkdir(parents=True, exist_ok=True)
+    dst = folder / (job["name"] + ".mp4")
+    if dst.exists():
+        return str(dst.relative_to(LIB_DIR)), "már megvolt"
+    mode = make_playable(src, dst, (rec.get("info") or {}).get("duration") or 0)
+    for x in sidecars(src):                 # .nfo, .vsmeta, felirat: megtartjuk, az új név mellé
+        if x.name.startswith(src.name):     # pl. Mese.mkv.vsmeta → Új név.mp4.vsmeta
+            target = job["name"] + ".mp4" + x.name[len(src.name):]
+        else:                               # pl. Mese.nfo, Mese.hu.srt → Új név.nfo, Új név.hu.srt
+            target = job["name"] + x.name[len(src.stem):]
+        try:
+            shutil.copy2(x, folder / target)
+        except OSError:
+            pass
+    return str(dst.relative_to(LIB_DIR)), mode
+
+
+def import_next():
+    """A sorban álló átvételek közül egyet elvégez. Igaz, ha dolgozott."""
+    with LOCK:
+        todo = [r["path"] for r in RAW.data["files"].values() if (r.get("import") or {}).get("state") == "sorban"]
+        if not todo:
+            return False
+        rel = sorted(todo)[0]
+        RAW.data["files"][rel]["import"]["state"] = "folyamatban"
+        RAW.save()
+    WORK.update(current="Átvétel: " + rel, percent=0)
+    try:
+        target, mode = import_one(rel)
+        upd = {"state": "kesz", "target": target, "error": ""}
+        log(f"Átvéve ({mode}): {rel} → {target}")
+    except Exception as e:
+        upd = {"state": "hiba", "error": str(e)[:300]}
+        log(f"Átvétel nem sikerült: {rel}: {e}")
+    with LOCK:
+        if rel in RAW.data["files"]:
+            RAW.data["files"][rel]["import"].update(upd)
+            RAW.save()
+    WORK.update(current=None, percent=0)
+    scan_library()
+    return True
+
+
 RAW_BUSY = threading.Lock()
 
 
@@ -247,7 +441,8 @@ def _scan_raw():
     found = {}
     for prefix, d in raw_sources():
         for root, dirs, files in os.walk(d):
-            dirs[:] = [x for x in dirs if not x.startswith(".") and not x.startswith("@")]   # Synology: @eaDir
+            dirs[:] = [x for x in dirs if not x.startswith(".") and not x.startswith("@")   # Synology: @eaDir
+                       and nfc(x).casefold() not in ("sample", "samples", "minta")]
             for f in files:
                 p = Path(root) / f
                 if is_candidate(p):
@@ -266,13 +461,16 @@ def _scan_raw():
             if rec and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime:
                 continue
             files[rel] = {"path": rel, "size": st.st_size, "mtime": st.st_mtime, "status": "vizsgalat",
-                          "error": "", "info": None, "added": time.time()}
+                          "error": "", "info": None, "added": time.time(),
+                          "import": (rec or {}).get("import")}
             todo.append(rel); changed = True
         if changed:
             RAW.save()
     for rel in todo:
         try:
             info = inspect_raw(found[rel])
+            info["side"] = [x.name for x in sidecars(found[rel])]
+            info["nfo"] = read_nfo(found[rel])
             upd = {"status": "kesz", "info": info}
         except Exception as e:
             upd = {"status": "hiba", "error": str(e)[:300]}
@@ -355,7 +553,7 @@ def scan_library():
             base = rec or {
                 "bands": [], "heart": None, "mind": None, "sticky": "", "scary": "",
                 "enabled": True, "added": time.time(),
-                "title": clean_title(p.stem),
+                "title": story_title(p.stem, series),
             }
             base.update({"id": sid, "path": rel, "series": series, "episode": ep,
                          "size": st.st_size, "mtime": st.st_mtime,
@@ -466,7 +664,8 @@ def worker():
             with LOCK:
                 todo = [s["id"] for s in CATALOG.data["stories"].values() if s.get("status") == "uj"]
             if not todo:
-                time.sleep(5)
+                if not import_next():
+                    time.sleep(5)
                 continue
             sid = todo[0]
             with LOCK:
@@ -815,6 +1014,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     rec["bands"] = [b for b in data["bands"] if b in BANDS]
                 if "enabled" in data:
                     rec["enabled"] = bool(data["enabled"])
+                if "long_ok" in data:
+                    rec["long_ok"] = bool(data["long_ok"])
                 if data.get("retry") and rec.get("status") == "hiba":
                     rec["status"] = "uj"
                 CATALOG.save()
@@ -837,6 +1038,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             log("Újraindítás kérésre")
             code, out = run(["sudo", "-n", "/usr/bin/systemctl", "reboot"])
             return self.send_json({"ok": code == 0, "out": out})
+        if p == "/api/admin/raw/import":
+            # {"group": "...", "series": "Megjelenő sorozatnév"} → a csoport darabolást nem igénylő fájljai sorba
+            group, series = str(data.get("group", "")), safe_name(str(data.get("series", "")).strip(), 80)
+            cancel = bool(data.get("cancel"))
+            n = 0
+            with LOCK:
+                for r in RAW.data["files"].values():
+                    if raw_group(r["path"]) != group or r.get("status") != "kesz":
+                        continue
+                    st = (r.get("import") or {}).get("state")
+                    if cancel:
+                        if st == "sorban":
+                            r["import"] = None; n += 1
+                        continue
+                    if st in ("sorban", "folyamatban", "kesz") or (r["info"] or {}).get("duration", 0) > LONG_LIMIT:
+                        continue
+                    r["import"] = {"state": "sorban", "series": series,
+                                   "name": episode_name(series, r["path"], r["info"]), "error": ""}
+                    n += 1
+                RAW.save()
+            log(f"Átvétel {'visszavonva' if cancel else 'sorba állítva'}: {group} ({n} fájl)")
+            return self.send_json({"ok": True, "count": n})
         if p == "/api/admin/nas":
             # a jelszót a gép csak egy rövid életű, csak a mese felhasználó által olvasható kérésfájlba írja;
             # a root szkript átveszi, védett helyre teszi és a kérést törli. Naplóba soha nem kerül.
@@ -888,7 +1111,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with LOCK:
             stories = [
                 {k: s.get(k) for k in ("id", "title", "series", "episode", "duration", "bands",
-                                       "heart", "mind", "sticky", "scary")}
+                                       "heart", "mind", "sticky", "scary", "long_ok")}
                 for s in CATALOG.data["stories"].values()
                 if s.get("status") == "kesz" and s.get("enabled", True)
             ]

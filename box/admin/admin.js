@@ -202,6 +202,7 @@ const STICKY = [["", "–"], ["alacsony", "alacsony"], ["közepes", "közepes"],
 const SCARY = [["", "–"], ["nincs", "nincs"], ["enyhe", "enyhe"], ["erős", "erős"]];
 const STATUS = { kesz: "kész", uj: "vár", feldolgozas: "feldolgozás", hiba: "hiba" };
 
+const LONG_SEC = 21.5 * 60;   // a legidősebb korsáv kerete (+ 1,5 perc)
 function renderStories() {
   const q = $("#lib-filter").value.trim().toLowerCase();
   const onlyUnsorted = $("#lib-unsorted").checked;
@@ -211,7 +212,8 @@ function renderStories() {
     <td class="title"><input value="${esc(s.title)}" data-f="title">
       <div class="sub">${esc(s.series)} ${esc(s.episode)} <span class="tag ${s.status}">${STATUS[s.status] || s.status}</span>
       ${s.status === "hiba" ? `<span title="${esc(s.error)}">⚠</span> <a href="#" data-retry>újra</a>` : ""}</div></td>
-    <td>${fmtDur(s.duration)}</td>
+    <td>${fmtDur(s.duration)}${s.duration > LONG_SEC ? `<label class="longok" title="A korsáv időkereténél hosszabb mese. Csak akkor ajánlja fel a gép, ha engedélyezed.">
+      <input type="checkbox" data-f="long_ok" ${s.long_ok ? "checked" : ""}> hosszú, engedélyezem</label>` : ""}</td>
     <td><div class="bands">${Object.keys(BAND_LABEL).map((b) => `<label><input type="checkbox" data-band="${b}" ${(s.bands || []).includes(b) ? "checked" : ""}>${BAND_LABEL[b]}</label>`).join("")}</div></td>
     <td><select data-f="heart">${opt(SCORE, s.heart)}</select></td>
     <td><select data-f="mind">${opt(SCORE, s.mind)}</select></td>
@@ -307,37 +309,84 @@ const LANGS = { hun: "magyar", hu: "magyar", eng: "angol", en: "angol", ger: "n�
 const langName = (l) => LANGS[l] || (l && l !== "und" ? l : "ismeretlen");
 const isHu = (t) => ["hun", "hu"].includes(t.lang) || /magyar|hungar/i.test(t.title || "");
 const fmtSize = (b) => b > 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : Math.round(b / 1e6) + " MB";
+const IMP = { sorban: "sorban áll", folyamatban: "átvétel folyamatban…", kesz: "átvéve", hiba: "hiba" };
+const LONG_RAW = 26 * 60;
+const groupOf = (p) => { const parts = p.split("/"); if (parts[0] === "NAS") parts.shift(); return parts.length > 1 ? parts[0] : "(egyéb)"; };
 function rawRow(r) {
-  const i = r.info;
-  if (r.status === "vizsgalat") return `<tr><td>${esc(r.path)}</td><td colspan="5" class="muted">vizsgálat folyamatban…</td></tr>`;
-  if (r.status === "hiba" || !i) return `<tr><td>${esc(r.path)}</td><td colspan="5" class="bad">Nem olvasható: ${esc(r.error || "ismeretlen hiba")}</td></tr>`;
+  const i = r.info, file = r.path.split("/").pop();
+  if (r.status === "vizsgalat") return `<tr><td>${esc(file)}</td><td colspan="5" class="muted">vizsgálat folyamatban…</td></tr>`;
+  if (r.status === "hiba" || !i) return `<tr><td>${esc(file)}</td><td colspan="5" class="bad">Nem olvasható: ${esc(r.error || "ismeretlen hiba")}</td></tr>`;
   const hu = i.audio.some(isHu);
   const audio = i.audio.map((a) => `<span class="tag ${isHu(a) ? "kesz" : ""}">${esc(langName(a.lang))}</span>`).join(" ")
     + (i.audio.length && !hu ? ` <span class="warn small">nincs jelölt magyar sáv</span>` : "") || "<span class='bad'>nincs hang</span>";
-  const subs = i.subs.map((x) => `<span class="tag">${esc(langName(x.lang))}</span>`).join(" ") || "<span class='muted'>–</span>";
   const ch = i.chapters.length
     ? `<details><summary>${i.chapters.length} fejezet</summary><ol class="chaps">${i.chapters.map((c) =>
-        `<li>${fmtT(c.start)}–${fmtT(c.end)} ${esc(c.title)}</li>`).join("")}</ol></details>`
-    : "<span class='muted'>nincs</span>";
-  const vid = i.video ? `${esc(i.video.codec)} · ${i.video.w}×${i.video.h}` : "–";
-  return `<tr><td>${esc(r.path)}<div class="muted small">${fmtSize(r.size)}</div></td><td>${fmtT(i.duration)}</td>
-    <td>${vid}</td><td>${audio}</td><td>${subs}</td><td>${ch}</td></tr>`;
+        `<li>${fmtT(c.start)}–${fmtT(c.end)} ${esc(c.title)}</li>`).join("")}</ol></details>` : "<span class='muted'>–</span>";
+  const im = r.import;
+  let state;
+  if (im) state = `<span class="tag ${im.state === "kesz" ? "kesz" : im.state === "hiba" ? "hiba" : ""}">${IMP[im.state]}</span>
+      <div class="small muted">${esc(im.state === "kesz" ? im.target : im.name)}</div>${im.error ? `<div class="small bad">${esc(im.error)}</div>` : ""}`;
+  else if (i.duration > LONG_RAW) state = `<span class="tag">darabolásra vár</span>`;
+  else state = `<span class="muted small">átvehető</span>`;
+  const extra = [i.nfo && i.nfo.title ? "nfo: " + i.nfo.title : "", (i.side || []).length ? (i.side || []).join(", ") : ""].filter(Boolean).join(" · ");
+  return `<tr><td>${esc(file)}<div class="muted small">${fmtSize(r.size)}${extra ? " · " + esc(extra) : ""}</div></td>
+    <td>${fmtT(i.duration)}</td><td>${audio}</td><td>${ch}</td><td>${state}</td></tr>`;
 }
+const openGroups = new Set();
+const seriesInput = {};
 async function loadRaw() {
-  try {
-    const r = await api("/api/admin/raw");
-    const open = new Set([...document.querySelectorAll("#raw details[open]")].map((d) => d.closest("tr").rowIndex));
-    $("#raw tbody").innerHTML = r.files.map(rawRow).join("") ||
-      `<tr><td colspan="6" class="muted">A Nyers mappa üres.</td></tr>`;
-    document.querySelectorAll("#raw tbody tr").forEach((tr) => { if (open.has(tr.rowIndex)) tr.querySelector("details")?.setAttribute("open", ""); });
-    const n = r.files.length, ok = r.files.filter((x) => x.status === "kesz");
-    const total = ok.reduce((a, x) => a + (x.info.duration || 0), 0);
-    $("#raw-sum").textContent = n ? `${n} fájl, összesen ${fmtT(total)}` +
-      ` · fejezetjeles: ${ok.filter((x) => x.info.chapters.length).length}` +
-      ` · magyar hanggal: ${ok.filter((x) => x.info.audio.some(isHu)).length}` +
-      (r.files.some((x) => x.status === "vizsgalat") ? " · vizsgálat folyamatban…" : "") : "";
-  } catch { /* a gép épp újraindulhat: később újra */ }
+  let r;
+  try { r = await api("/api/admin/raw"); } catch { return; }
+  const groups = {};
+  r.files.forEach((f) => (groups[groupOf(f.path)] ||= []).push(f));
+  const box = $("#raw-groups");
+  document.querySelectorAll("#raw-groups input[data-series]").forEach((x) => (seriesInput[x.dataset.series] = x.value));
+  box.innerHTML = Object.keys(groups).sort((a, b) => a.localeCompare(b, "hu")).map((g) => {
+    const fs = groups[g], ok = fs.filter((f) => f.status === "kesz");
+    const st = (k) => fs.filter((f) => (f.import || {}).state === k).length;
+    const ready = ok.filter((f) => !f.import && f.info.duration <= LONG_RAW).length;
+    const long = ok.filter((f) => !f.import && f.info.duration > LONG_RAW).length;
+    const hours = ok.reduce((a, f) => a + f.info.duration, 0);
+    const prev = (fs.find((f) => f.import) || {}).import;
+    const name = seriesInput[g] ?? (prev ? prev.series : g);
+    const counts = [`${fs.length} fájl`, fmtT(hours), ready ? `<b>${ready} átvehető</b>` : "", long ? `${long} darabolásra vár` : "",
+      st("sorban") ? `${st("sorban")} sorban` : "", st("folyamatban") ? "átvétel folyamatban…" : "", st("kesz") ? `${st("kesz")} átvéve` : "",
+      st("hiba") ? `<span class="bad">${st("hiba")} hiba</span>` : "", fs.length - ok.length ? `${fs.length - ok.length} vizsgálat alatt` : ""]
+      .filter(Boolean).join(" · ");
+    return `<details class="rawgroup" data-g="${esc(g)}" ${openGroups.has(g) ? "open" : ""}>
+      <summary><b>${esc(g)}</b> <span class="small">${counts}</span></summary>
+      <div class="rawact">
+        <label>Sorozat neve a Kész mappában <input data-series="${esc(g)}" value="${esc(name)}"></label>
+        <button data-import="${esc(g)}" ${ready ? "" : "disabled"}>Átvétel (${ready} rész)</button>
+        ${st("sorban") ? `<button class="ghost" data-cancel="${esc(g)}">Sor visszavonása</button>` : ""}
+      </div>
+      <div class="tablewrap"><table class="rawt"><thead><tr><th>Fájl</th><th>Hossz</th><th>Hang</th><th>Fejezetek</th><th>Állapot</th></tr></thead>
+      <tbody>${fs.map(rawRow).join("")}</tbody></table></div></details>`;
+  }).join("") || `<p class="muted">Nincs nyersanyag. Tedd a fájlokat a Mesek/Nyers mappába, vagy add meg a NAS-forrást.</p>`;
+  const n = r.files.length, ok = r.files.filter((x) => x.status === "kesz");
+  $("#raw-sum").textContent = n ? `${n} fájl, összesen ${fmtT(ok.reduce((a, x) => a + (x.info.duration || 0), 0))}` +
+    ` · magyar hanggal: ${ok.filter((x) => x.info.audio.some(isHu)).length}` +
+    ` · átvéve: ${r.files.filter((x) => (x.import || {}).state === "kesz").length}` +
+    (r.files.some((x) => x.status === "vizsgalat") ? " · vizsgálat folyamatban…" : "") : "";
 }
+$("#raw-groups").addEventListener("toggle", (e) => {
+  const d = e.target.closest("details.rawgroup");
+  if (d && e.target === d) d.open ? openGroups.add(d.dataset.g) : openGroups.delete(d.dataset.g);
+}, true);
+$("#raw-groups").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-import],[data-cancel]");
+  if (!b) return;
+  const g = b.dataset.import || b.dataset.cancel;
+  const series = document.querySelector(`#raw-groups input[data-series="${CSS.escape(g)}"]`).value.trim();
+  if (b.dataset.import && !series) return toast("Add meg a sorozat nevét.", "bad");
+  b.disabled = true;
+  try {
+    const r = await api("/api/admin/raw/import", b.dataset.cancel ? { group: g, cancel: true } : { group: g, series });
+    toast(b.dataset.cancel ? `Visszavonva: ${r.count} fájl.` : `✓ ${r.count} rész sorba állítva. A gép sorban átveszi őket.`);
+    delete seriesInput[g];
+    loadRaw();
+  } catch (err) { toast("Nem sikerült: " + err.message, "bad"); b.disabled = false; }
+});
 loadRaw(); setInterval(loadRaw, 15000);
 
 // ------------------------------------------------------------ NAS-forrás

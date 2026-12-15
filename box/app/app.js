@@ -143,7 +143,9 @@ function suggest(band, axis) {
   const safe = (s) => s.scary !== "erős";
   const score = (s) => (s[axis] ?? 0) * 10 + (s.duration && s.duration <= max ? 5 : 0)
     - (recent.has(s.id) ? 8 : 0) - (s.sticky === "magas" ? 3 : 0) + Math.random() * 2;
-  const inBand = all.filter((s) => (s.bands || []).includes(band) && safe(s));
+  // a korsáv időkerete: hosszabb mesét csak szülői jóváhagyással (mesetár: „hosszú, engedélyezve") ajánl
+  const fits = (s) => !s.duration || s.duration <= max || s.long_ok;
+  const inBand = all.filter((s) => (s.bands || []).includes(band) && safe(s) && fits(s));
   let pool = inBand.filter((s) => (s[axis] ?? 0) >= 2);
   if (pool.length < 3) pool = pool.concat(inBand.filter((s) => !pool.includes(s)));
   if (pool.length < 3) pool = pool.concat(all.filter((s) => !(s.bands || []).length && safe(s) && (!s.duration || s.duration <= max) && !pool.includes(s)));
